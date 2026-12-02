@@ -2,29 +2,46 @@
 
 Both processes serve HTTP/JSON over private Unix sockets. The gateway holds the verified IRC identity, current audience, deadline, authorization rules and delivery state.
 
-| Endpoint | Request | Response |
-| --- | --- | --- |
-| Worker `POST /v1/requests` | Request ID, current bot nick, channel, asker, network, local time, bounded conversation history, IRC byte limit and granted operations | Matching ID, answer, short summary, usage, optional confirmed paste URL or failure category |
-| Worker `POST /v1/pastes` (older gateway versions) | Request ID and original answer | Matching ID and validated Botbin viewer URL |
-| Worker `POST /v1/progress` | Pending request ID, public question, queue state and tool names | Matching ID, generated status line and usage |
-| Worker `GET /health` | Empty | HTTP 204 |
-| Gateway `POST /v1/tools` | Active request ID, model call ID, round, function, operation and phase | Status for this request and actor |
+## Routes
+
+| Server and route | Input and result |
+| --- | --- |
+| Worker `POST /v1/model-requests` | Current routed chat. A `Request` with `model_default` carries the asker, bounded dialogue, grants and delivery budget. A `Reply` has the matching ID, answer and summary, usage, optional paste URL and source URLs, or a failure or silent decision. |
+| Worker `POST /v1/requests` | Same handler and reply type. The gateway chooses this path for requests without a model default. The worker retains the legacy non-routed path. |
+| Worker `POST /v1/pastes` | Compatibility upload using a request ID and original answer. Returns the ID and confirmed Botbin viewer URL. |
+| Worker `POST /v1/progress` | Public question, queue or active-tool state and optional presentation preferences. Returns an optional status line, usage or failure for that ID. |
+| Worker `GET /health` | HTTP 204 while listening. |
+| Worker `POST /v1/game-jobs`, `POST /v1/game-receipts` | Optional streamed game build and publication reconciliation by job ID. |
+| Worker `POST /v1/feeds/fetch`, `POST /v1/feeds/free-account` | Feed snapshot or public account timeline, respectively. Return items, validators, retry information or a bounded failure. The first path also accepts social reads from older gateways. |
+| Worker `POST /v1/feeds/classify` | Batch of news candidates. Returns relevance/duplication decisions and provider usage. |
+| Worker `POST /v1/news/embeddings` | Batch of archive texts. Returns vectors and measured input when available. |
+| Gateway `POST /v1/tools` | Active request, call ID, phase, round and applicable function, operation and arguments. Returns status, result data, counts and optional resource or source URLs. Model lifecycle and scope-check receipts also use this route. |
+| Gateway `POST /v1/tools/game` | Larger request envelope for an authorized `create_game` execution with attached artwork. |
+| Gateway `POST /v1/meter` | Begin or finish a billing operation by request and receipt ID. Returns a JSON boolean for acceptance or authorization denial. Invalid input or a storage conflict returns an HTTP error. |
+
+The two chat routes share two worker slots and return HTTP 429 when both are busy. The worker honors the earlier of the supplied deadline and its transport limit (six minutes, or up to twenty minutes for a routed owner request). Progress has its own slots and a ten-second worker timeout. The gateway routes current mentions to the worker with its stored per-network model default. It owns model and tool authorization even when a worker is upgraded independently. [Gateway client](../../services/irc-gateway/internal/workerclient/client.go) · [Worker handlers](../../services/ai-worker/internal/transport) · [Gateway handlers](../../services/irc-gateway/internal/irc/tool_server.go)
+
+## Request lifecycle and compatibility
+
+With `participation` set, the router can return a matching `silent` reply. With `channel_context` and a history grant, it can use up to two `route_recall` calls before submitting a `model_route` proposal. The gateway validates the plan, recipient, allowances and limits. `model_launch`, `model_explain` and `model_finish` track subsequent executions. A review of a previous answer uses inspection grants.
+
+The `history_paging` flag enables paged history views. `channel_context` adds exact message-ID lookups and full returned message content. Observed `resource_urls` can be reused in the request, while `source_urls` carry citation evidence.
 
 The optional `mentioned_members` array gives the router the display nicks of eligible channel peers named in the current message. The gateway verifies a selected recipient again before delivery.
 
-The gateway includes `tool_access` even when the role has no grants. An empty array grants a function without suboperations. A missing function is denied. The worker supports the original boolean-only advertisement during rolling upgrades. The gateway always constructs its own policy from SQLite and live membership.
+The gateway includes `tool_access` even when the role has no grants. An empty `tool_access` object grants nothing. Within the object, an empty array advertises a function without suboperations. A missing function is denied. The worker supports the original boolean-only advertisement during rolling upgrades. The gateway always constructs its own policy from SQLite and live membership.
 
-A worker sends `authorize` before each provider operation and `finish` with its outcome and sanitized source metadata. A browser redirect is reauthorized. Rendering is a separate model choice. Gateway functions use the execute phase and return the result of a live read or authorized state change. Function results carry call IDs into the following model round. Stateless continuations include encrypted reasoning items. Usage totals include searches, attachment inspection and image operations. The gateway reserves normal users’ image quota during authorization. A successful image finish carries the Botbin raw-file receipt, which the gateway uses for IRC delivery.
+Worker-side tool calls use `authorize` and `finish` to report the authorized operation and outcome. Provider billing uses the separate meter endpoint. An early tool input rejection can record a `preflight` status. Scope-check result phases record bounded diagnostic reasons. Only the normal execution path performs a gateway mutation. A browser redirect is reauthorized. Rendering is a separate model choice. Gateway functions use the execute phase and return the result of a live read or authorized state change. Function results carry call IDs into the following model round. Stateless continuations include encrypted reasoning items. Usage totals include searches, attachment inspection and image operations. The gateway reserves normal users’ image quota during authorization. A successful image finish carries the Botbin raw-file receipt, which the gateway uses for IRC delivery.
 
-The worker and gateway share the IRC formatter. The gateway supplies the payload limit, verifies overflow paste eligibility and tracks confirmed publication for the question. The model receives feedback when a draft cannot fit and chooses how to proceed. Requested and overflow pastes share an uploader keyed by request ID. It retains the result for the four-minute request window, including ambiguous upload failures.
+The worker and gateway share the IRC formatter. The gateway supplies the payload limit, verifies overflow paste eligibility and tracks confirmed publication for the question. The model receives feedback when a draft cannot fit and chooses how to proceed. Requested and overflow pastes share an uploader keyed by request ID. It retains the result, including ambiguous failures, for six minutes after the upload attempt finishes.
 
-The default worker socket is `$XDG_RUNTIME_DIR/lolo-ai/worker.sock` and the gateway socket is `$XDG_RUNTIME_DIR/lolo-gateway/tools.sock`. Set `LOLO_WORKER_SOCKET` or `LOLO_TOOL_SOCKET` in both services to override either path. Each module builds independently with `GOWORK=off`.
+The default worker socket is `$XDG_RUNTIME_DIR/lolo-ai/worker.sock` and the gateway socket is `$XDG_RUNTIME_DIR/lolo-gateway/tools.sock`. Set `LOLO_WORKER_SOCKET` or `LOLO_TOOL_SOCKET` in both services to override either path. If `XDG_RUNTIME_DIR` is unset, both defaults use `~/.local/state` as the base directory. Each module builds independently with `GOWORK=off`.
 
 The gateway sets `browser_pages` when it supports full browser publishing. New workers acknowledge with `browser_page` during page authorization. An authorized call receives the `browser` tier. Earlier workers receive `extended` for privileged calls. Unapproved normal requests cannot authorize publication. A separately approved build carries `approved_page_brief` in its facts, and the gateway binds the one-time capability to that build and its original requester.
 
 When the gateway sets `batch_report_close`, the close operation of `manage_reports` accepts comma-separated IDs in the existing `id` string. A successful close returns the selected `ids` and a single-ID receipt also includes `id`. Without the flag the worker advertises one ID per call.
 
-The optional `host_actions` flag enables the owner Bash actions for offline diagnostics, host ping and installed jobs. Without it the worker retains the original command-only diagnostic interface. Reminders are a gateway function advertised through `tool_access`.
+The optional `host_actions` flag enables the owner Bash actions for offline diagnostics, host ping and installed jobs. The separate `host_shell` flag selects the owner host shell schema. With neither flag, the worker retains the original command-only diagnostic interface. Reminders are a gateway function advertised through `tool_access`.
 
 The gateway advertises notes, transcripts, file operations, revision requests and page editing through their named grants. File handles and page drafts belong to one worker request. A revision authorization carries the original viewer URL in the call detail so the gateway can check the publication's network, channel and any single-use approval. A successful commit reports that same URL. Publication, a gateway socket write and an echo from the connected IRC peer are separate observations.
 
@@ -34,19 +51,17 @@ The optional worker route `POST /v1/game-jobs` accepts a `GameJob` on the
 existing private Unix socket. It streams `GameUpdate` objects as NDJSON for
 up to the game deadline (currently 40 minutes). The gateway owns admission, task numbers, and IRC delivery.
 The worker owns the build, browser checks, audio providers, and publication.
-Game work uses a separate execution slot from chat. A game job optionally carries up to four PNG, JPEG or GIF image byte strings (2 MiB total). The gateway persists them with the queued job and deletes them at completion. The bot uses the private /v1/tools/game path only when submitting artwork. Text-only jobs keep their original wire format.
+The gateway requests optional stage activity using `?activity=1`. A worker can stream up to 64 bounded activity records alongside stage changes. Game work uses a separate execution slot from chat. A game job optionally carries up to four PNG, JPEG or GIF image byte strings (2 MiB total). The gateway persists them with the queued job and deletes them at completion. The bot uses the private `/v1/tools/game` path only when submitting artwork. Text-only jobs keep their original wire format.
 
 `POST /v1/game-receipts` looks up a stable job ID after a lost publication
 response. A receipt contains a confirmed Botbin viewer URL and expiry, or
 reports that Botbin has no publication for that ID. Workers that lack the
 game configuration keep the existing chat endpoints available.
 
-A gateway advertising channel_context supports archive lookup during model routing, full channel messages and exact message-ID lookups. The worker can reuse returned message content and observed public resource URLs for this request. Publication acknowledgments and citation evidence remain independent.
-
 ## Feed watches
 
 A gateway advertises `read_feed` and `manage_feed_watches` through the existing
-tool grants. The worker serves two optional private endpoints. `POST /v1/feeds/fetch`
+tool grants. The worker serves private routes for snapshots, social accounts and classification. `POST /v1/feeds/fetch`
 takes a public feed URL or the Hacker News top-list identifier, a position limit,
 optional HTTP validators and previously fetched ranked entries. The reply contains
 publisher positions, titles, links, short summaries and updated validators, or an

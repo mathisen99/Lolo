@@ -16,13 +16,13 @@ Run these commands as the Unix user that will run Lolo. On a fresh install, copy
 
 ```sh
 install -d -m 700 ~/.config/lolo
-install -m 600 /usr/share/lolo/examples/gateway.env ~/.config/lolo/gateway.env
-install -m 600 /usr/share/lolo/examples/worker.env ~/.config/lolo/worker.env
+test -e ~/.config/lolo/gateway.env || install -m 600 /usr/share/lolo/examples/gateway.env ~/.config/lolo/gateway.env
+test -e ~/.config/lolo/worker.env || install -m 600 /usr/share/lolo/examples/worker.env ~/.config/lolo/worker.env
 ```
 
 - In `gateway.env`, set `IRC_INITIAL_CHANNEL` to a channel you operate, such as `#your-channel`. The default network is Libera.Chat. Set `IRC_NICK` to the nick you want. If it’s registered, fill in `IRC_SASL_USERNAME` and `IRC_SASL_PASSWORD`.
 - In `worker.env`, set `OPENAI_API_KEY` and `BOTBIN_TOKEN`. The worker needs both to start. Request a Botbin token with `paste:write` and wait for admin approval. [OpenAI API keys](https://platform.openai.com/api-keys) · [Botbin dashboard](https://botbin.net/dashboard)
-- Add `YOUTUBE_API_KEY` for YouTube search, details and comments. For interactive pages, playable scores or browser games, ask a Botbin admin for a publisher key for the same account as your upload token and set `BOTBIN_PAGE_KEY`. [Keys and logins by feature](https://github.com/mathisen99/Lolo/blob/main/docs/operator-guide.md#keys-and-logins-for-optional-features)
+- Add `YOUTUBE_API_KEY` for YouTube search, details and comments. For Browserbase rendering, screenshots, PDFs and revision previews, set `BROWSERBASE_API_KEY`. For interactive pages, playable scores or browser games, ask a Botbin admin to enable those publishing features for the account that owns your upload token and issue its `BOTBIN_PAGE_KEY`. [All credentials and worker settings](https://github.com/mathisen99/Lolo#api-keys-and-worker-settings)
 
 ## Start Lolo
 
@@ -43,7 +43,7 @@ Without a systemd user manager, export the worker settings in one terminal and r
 ## Optional tools
 
 - **Python.** Install bubblewrap and your distro’s Python 3 venv support (`python3-venv` on Debian/Ubuntu). As the bot user, run `python3 -m venv --without-pip ~/.local/share/lolo/venv` to enable standard-library calculations. The packaged worker looks there by default. For the scientific libraries, use a compatible system Python and the lock file at `/usr/share/lolo/python/requirements.txt`. [Python setup and limits](https://github.com/mathisen99/Lolo/blob/v8.0.0/docs/operator-guide.md#images-documents-and-python)
-- **Music.** Run `lolo-suno` as the bot user to connect a Suno account. The login completes through a browser on the worker machine.
+- **Music.** Run `lolo-suno` as the bot user to connect a Suno account. The login completes through a browser on the worker machine. For MP3 uploads, also put the `suno-downloader` and `botbin` executables on the worker service’s `PATH`.
 
 ## Upgrade or remove Lolo
 

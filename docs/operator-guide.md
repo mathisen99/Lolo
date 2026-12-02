@@ -18,10 +18,21 @@ This builds the IRC gateway, AI worker, local dashboard and optional Suno login 
 
 The worker needs `OPENAI_API_KEY` and `BOTBIN_TOKEN` to start, even for plain IRC chat. Create your own OpenAI API key and request a Botbin upload token with `paste:write` from your dashboard. A Botbin admin reviews the request. [OpenAI API keys](https://platform.openai.com/api-keys) · [Botbin dashboard](https://botbin.net/dashboard)
 
-Set both keys in the worker’s private environment. Run the worker in its own terminal and leave it running.
+Create a private file for the worker’s settings. The following preserves an existing configuration.
 
 ```sh
-./bin/lolo-worker
+install -d -m 700 ~/.config/lolo
+test -e ~/.config/lolo/worker.env || install -m 600 services/ai-worker/.env.example ~/.config/lolo/worker.env
+```
+
+Fill in the two required values in that file. For a manual start, use shell-compatible assignments and quote special characters. Start the worker in its own terminal from the repository root.
+
+```sh
+(
+  set -a
+  . ~/.config/lolo/worker.env
+  exec ./bin/lolo-worker
+)
 ```
 
 Add any keys for the features you want before starting the worker. [Optional keys and logins](#keys-and-logins-for-optional-features) · [Worker environment example](../services/ai-worker/.env.example)
@@ -42,7 +53,9 @@ Run `./bin/lolo-dashboard` in a third terminal to see connection status, request
 
 Before enabling administration, claim the owner identity for your network. The owner can run Bash as the gateway’s Unix user. [Owner setup and permissions](#claim-the-owner-and-manage-users) · [Owner host commands](#owner-host-commands)
 
-For systemd installs, the bundled user units assume a checkout in `~/Projects/Lolo`. Adjust the executable, working directory and Python environment paths if you install elsewhere. [User service templates](../deploy/systemd)
+For systemd installs from source, the user units under `deploy/systemd` assume a checkout in `~/Projects/Lolo`. Adjust the executable, working directory and Python environment paths if you install elsewhere. [User service templates](../deploy/systemd)
+
+For prebuilt packages, the installed units use binaries in `/usr/bin` and the worker venv in `~/.local/share/lolo/venv`. [Package installation](linux-packages.md)
 
 ### Keys and logins for optional features
 
@@ -78,7 +91,7 @@ Only new bulletins can trigger delivery. The gateway uses its retained 90-day ar
 
 ## Channel AI
 
-Run the worker with `OPENAI_API_KEY` and `BOTBIN_TOKEN` in its private environment. Set `BROWSERBASE_API_KEY` to enable browser-backed page reads. It defaults to `gpt-6.2-sol` with medium reasoning. The gateway and worker use `$XDG_RUNTIME_DIR/lolo-ai/worker.sock`, or `~/.local/state/lolo-ai/worker.sock` when the runtime directory is unset. Set `LOLO_WORKER_SOCKET` in both processes to override it. The gateway’s tool authorization endpoint uses `$XDG_RUNTIME_DIR/lolo-gateway/tools.sock`, with `~/.local/state/lolo-gateway/tools.sock` as its fallback. `LOLO_TOOL_SOCKET` overrides it for both processes. Both sockets and their directories are private to the Unix user.
+Run the worker with `OPENAI_API_KEY` and `BOTBIN_TOKEN` in its private environment. Set `BROWSERBASE_API_KEY` to enable browser-backed page reads. A new network starts with `gpt-6.2-sol` at medium reasoning. Current gateways send the model profile saved for that network. `OPENAI_MODEL` supplies the worker fallback when a request omits a gateway profile. The gateway and worker use `$XDG_RUNTIME_DIR/lolo-ai/worker.sock`, or `~/.local/state/lolo-ai/worker.sock` when the runtime directory is unset. Set `LOLO_WORKER_SOCKET` in both processes to override it. The gateway’s tool authorization endpoint uses `$XDG_RUNTIME_DIR/lolo-gateway/tools.sock`, with `~/.local/state/lolo-gateway/tools.sock` as its fallback. `LOLO_TOOL_SOCKET` overrides it for both processes. Both sockets and their directories are private to the Unix user.
 
 The optional systemd [user service](../deploy/systemd/lolo-worker.service) reads `~/.config/lolo/worker.env` (mode 0600). `systemctl --user restart lolo-worker` updates the worker independently. To run it manually with exported credentials, use `./bin/lolo-worker`. [Worker settings](../services/ai-worker/.env.example)
 
@@ -92,7 +105,7 @@ Ask “what do you remember about me?” for first-hand statements from your ver
 
 ### Replies, progress and pastes
 
-The model first decides whether to participate. It reads the recent channel dialogue and current mention in order and can search older messages to resolve an indirect reference. It then chooses whether to reply and whom to address. A speaker can refer Lolo to someone else’s question without naming its author. A `no_reply` decision ends the turn silently. The dashboard records the decision and routing usage. The gateway verifies the recipient’s identity, applies their presentation preferences, and prefixes the first line of the final answer with their nick. Progress updates go to the channel without tagging participants. The asker authorizes tools and pays for the request.
+Each gateway runs one question per channel and up to two across channels, with twelve waiting. The model first decides whether to participate. It reads the recent channel dialogue and current mention in order and can search older messages to resolve an indirect reference. It then chooses whether to reply and whom to address. A speaker can refer Lolo to someone else’s question without naming its author. A `no_reply` decision ends the turn silently. The dashboard records the decision and routing usage. The gateway verifies the recipient’s identity, applies their presentation preferences, and prefixes the first line of the final answer with their nick. Progress updates go to the channel without tagging participants. The asker authorizes tools and pays for the request.
 
 After the decision to answer, an active tool can prompt one short progress update after 30 seconds. Ordinary queued mentions stay silent until the model has decided to participate. Active updates describe the observed operation without guessing its target. An update expires when that operation finishes. The worker describes ongoing work even when its target is unknown. If an attempt ends before an update reaches the IRC writer, the gateway can ask once more after another 30 seconds, using the current activity. Requests with no observed work stay quiet. A ready answer takes priority.
 
@@ -136,7 +149,7 @@ For an older answer without recorded sources, it can look for corroboration and 
 
 On GPT-6.2 Sol, 30-minute cache breakpoints cover the reusable instructions and selected channel history. The current question and timestamp come last. The roster and topic are available through the channel state tool. The model requires 1,024 matching prefix tokens, so short conversations can legitimately show zero cache usage. The OpenAI usage event records cache reads (`cached`) and writes (`cache_write`) in tokens. [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
 
-Open [AI activity](http://127.0.0.1:8787/?component=ai) for the asker, channel, sanitized question, queue and worker activity, tool arguments, result counts and lookup durations, Botbin decisions, failures, and the reply lines actually sent. Expand a request to follow its chronological timeline. **All events** opens the underlying gateway log. Public AI question and reply text is searchable for 24 hours. The usage event totals all model calls. Tool events carry the round, call ID and outcome. Operational metadata lasts seven days. Other public messages follow the existing channel trace setting. Private message bodies and credentials stay excluded.
+Open [AI activity](http://127.0.0.1:8787/?component=ai) for the asker, channel, sanitized question, queue and worker activity, tool names and bounded activity details, result counts and lookup durations, Botbin decisions, failures, and the reply lines actually sent. Expand a request to follow its chronological timeline. **All events** opens the underlying gateway log. Public AI question and reply text is searchable for 24 hours. The usage event totals all model calls. Tool events carry the round, call ID and outcome. Operational metadata lasts seven days. Other public messages follow the existing channel trace setting. Private message bodies and credentials stay excluded.
 
 ## Reminders
 
@@ -162,7 +175,7 @@ The gateway checks channel mentions before billing or sending any reply. A loop 
 
 ## Model selection and research agents
 
-Lolo starts on Sol with medium reasoning. The gateway stores the owner’s bot-wide default in SQLite. Every question takes a snapshot, so changes in another channel apply to future questions. A metered Luna routing call interprets the authenticated mention before the main model starts.
+Lolo starts on Sol with medium reasoning. The gateway stores the owner’s per-network default in SQLite. Every question takes a snapshot, so changes in another channel apply to future questions. A metered Luna routing call interprets the authenticated mention before the main model starts.
 
 | Model | Normal and admin access for one question |
 |---|---|
@@ -243,7 +256,7 @@ Each network uses its own existing SQLite database. Startup seeds eligible rooms
 
 The gateway merges independent FTS5 and cosine-similarity rankings over the same room, source and dates. Exact headline phrases receive extra weight. Go scores normalized 512-dimensional float32 vectors in the versioned `text-embedding-3-small` space. An older worker, an unavailable provider, an empty vector index or an exhausted allowance leaves keyword retrieval available. A database upgraded by this gateway can be reopened by the preceding release.
 
-Set `LOLO_NEWS_EMBED_TOKENS` in the gateway instance environment and restart that gateway to change its combined query and indexing allowance. The default is 16,000 input tokens per network per UTC day, at most **$0.00032/day** at the standard list price. Set it to **0** for keyword-only operation with no embedding submissions. On Rizon edit `~/.config/lolo/rizon.env` and run `systemctl --user restart lolo-gateway@rizon.service`. Background work submits at most eight changed texts per minute. Searches and the worker endpoint each have two concurrent slots. A request reserves a conservative byte-based token upper bound. Measured provider input settles at list price. An ambiguous timeout retains its reservation for that UTC day. Failed batches back off and unfinished claims can resume after five minutes. [OpenAI embedding pricing](https://developers.openai.com/api/docs/models/text-embedding-3-small)
+Set `LOLO_NEWS_EMBED_TOKENS` in the gateway instance environment and restart that gateway to change its combined query and indexing allowance. The default is 16,000 input tokens per network per UTC day, at most **$0.00032/day** at the rate in the gateway’s price table. Set it to **0** for keyword-only operation with no embedding submissions. On Rizon edit `~/.config/lolo/rizon.env` and run `systemctl --user restart lolo-gateway@rizon.service`. Background work submits at most eight changed texts per minute. Searches and the worker endpoint each have two concurrent slots. A request reserves a conservative byte-based token upper bound. Measured provider input settles at list price. An ambiguous timeout retains its reservation for that UTC day. Failed batches back off and unfinished claims can resume after five minutes. [OpenAI embedding model](https://developers.openai.com/api/docs/models/text-embedding-3-small)
 
 The dashboard ledger distinguishes `openai.news_embedding_query` on a channel request from `openai.news_embedding_index` under FeedArchive. Channel task activity includes the search tool, provider call and token counts. Operators can check the last 30 days of embedding-only accounting without reading search text.
 
@@ -262,7 +275,8 @@ The worker builds the model’s instruction prompt from the same definitions it 
 | Example channel mention | Default access | Effect |
 | --- | --- | --- |
 | `Lolo, join #channel` or `Lolo, leave this channel` | Admin or owner | Update saved membership and send the IRC request. |
-| `Lolo, make Mira an admin` or `Lolo, mark Mira ignored` | Admin or owner | Set a role. Only the owner can grant or change admin status. |
+| `Lolo, make Mira an admin` | Owner | Grant admin status to a verified user. |
+| `Lolo, mark Mira ignored` | Admin or owner | Ignore an ordinary user. Only the owner can change an admin’s role. |
 | `Lolo, ExampleNick is a bot` | Admin or owner | Ignore that current member’s verified identity across channels. Use `Lolo, mark ExampleNick normal` to undo it. |
 | `Lolo, who is on the ignore list?` | Admin or owner | Read saved nicknames for this network, including offline entries. |
 | `Lolo, remove user Mira` | Admin or owner | Remove a role assignment with the same identity checks. |
@@ -281,25 +295,7 @@ To recover from an owner nick or cloak change, stop the gateway and run the foll
 
 ## Tool permissions by feature
 
-These are the default roles for a new network. Channel members ask in ordinary language. The names below are the rules an owner can inspect or change. Some operations also require an enabled integration, ownership of the requested item, or approval in the current channel.
-
-| Feature | Tools | Default access and scope |
-| --- | --- | --- |
-| Conversation and reply preferences | `history_search`, `address_reply`, `reply_preferences` | Members can search this channel, ask Lolo to answer the original speaker, and set their own reply preferences. Moderators can manage another member’s preferences. |
-| IRC lookups | `channel_state`, `irc_whois`, `owner_info`, `local_time` | Members can check the channel topic and roster, a member’s public WHOIS, Lolo’s creator and network owner, or the time in a named zone. Network-wide WHOIS starts at admin. |
-| Reminders and notes | `manage_reminders`, `manage_notes` | Members can manage their reminders, personal notes and channel bookmarks. Moderators can also edit shared notes. |
-| Research and citations | `search_web`, `read_page`, `answer_sources`, `delegate` | Members can search, inspect public web resources, retrieve an earlier answer’s recorded sources and delegate research within their grants. Rendered reads and captures use Browserbase. |
-| YouTube and transcripts | `search_youtube`, `lookup_youtube`, `read_youtube_comments`, `read_transcript` | Members can search the YouTube catalog, inspect details and comment threads, and read timestamped captions. The catalog and comment tools require a YouTube API key. |
-| Documents, code and data | `read_attachment`, `work_file`, `run_python`, `create_paste` | Members can inspect shared attachments, transform request files, run offline Python and publish a file or paste. Python needs the sandbox environment. Its bounded network reads start at owner. |
-| Artwork and music | `make_image`, `create_song`, `create_scrimshaw` | Members can create or edit images, generate songs through the connected Suno account, or compose browser-playable scores with the Botbin publisher. |
-| Interactive pages | `request_page_approval`, `request_page_revision`, `page_request_status`, `review_page_request`, `publish_page`, `revise_page` | Members can request a build or change and check their requests. Admins can review pending requests, publish directly, or preview and commit a revision. Approval authorizes one specific build or change. Requires the Botbin publisher. |
-| Games | `create_game`, `read_game_task` | The owner can queue a single-player game and check its build or publication status when the game worker is configured. |
-| Feeds and social accounts | `read_feed`, `search_feed_archive`, `manage_feed_watches` | Members can read a feed or search this room’s observed news. Admins can create, inspect, edit, pause, resume or remove ongoing news and social watches. |
-| Lolo’s code and activity | `inspect_source`, `task_activity`, `bot_status` | Members can get the repository and version, inspect reviewed source, check recent tool activity in this channel, and look up connection and delivery status. |
-| Models and spending | `model_info`, `model_settings`, `get_usage` | Members can inspect model choices, their grants and their spending. The owner can set defaults, grant or revoke model allowances, and inspect other users’ or network-wide usage. |
-| Feedback | `manage_reports` | Members can file bugs and feature requests. Admins can list and close reports. |
-| Channel moderation | `change_channel`, `change_user_role`, `list_ignored_users`, `reply_protection` | Admins can change channel membership, manage ordinary roles, inspect the ignore list and clear temporary pauses. The owner can also grant or remove admin status. |
-| Permissions and host operations | `list_tool_permissions`, `change_tool_permission`, `owner_bash` | The verified owner can inspect or change access rules, run host diagnostics, ping, execute installed jobs or use the host shell. |
+The README lists every registered tool, its default role and what it can do. For example, a member can request a page revision, an admin can approve it in the same room, and the gateway tracks delivery under the original requester. To check a live network’s overrides, the owner can ask Lolo to list its permissions. [Complete tool and role index](../README.md#features-and-default-permissions) · [Permission examples](#claim-the-owner-and-manage-users)
 
 The gateway also handles registration, reconnects, nick recovery, paced delivery, automatic reply protection and scheduled alerts. The dashboard reads gateway events independently of the AI worker.
 
@@ -332,13 +328,26 @@ The dashboard retains seven days of event history. The gateway writes structured
 
 The gateway keeps its trace socket in the state directory and refuses to replace a regular file there. Trace bodies are visible in the local dashboard for at most 24 hours. PM bodies, authentication payloads, channel keys and owner verification arguments are excluded. The terminal omits all message bodies. The gateway prunes expired data on startup and every five minutes while running. The dashboard enforces the age limits when reading history, including while the gateway is offline.
 
+The dashboard serves read-only JSON and server-sent events. `/api/networks` lists the configured labels. `/api/feed/requests`, `/api/feed/games` and `/api/feed/events` merge the two histories. `/api/networks/Libera/status` and `/api/networks/Libera/stream` have matching Rizon routes. Primary-only routes are `/api/status`, `/api/requests`, `/api/events` and `/api/stream`. Requests are restricted to local Host values and same-origin browser requests. [HTTP handlers](../services/irc-gateway/internal/dashboard/server.go) · [Combined feed](../services/irc-gateway/internal/dashboard/feed.go)
+
+## Checking a manual setup
+
+The worker answers `GET /health` with HTTP 204 once it is listening. This checks the process and its socket. A successful tool call in the Requests view verifies its provider access. Run the following in a shell with the worker’s runtime and socket settings.
+
+```sh
+worker_socket="${LOLO_WORKER_SOCKET:-${XDG_RUNTIME_DIR:-$HOME/.local/state}/lolo-ai/worker.sock}"
+curl --unix-socket "$worker_socket" -sS -o /dev/null -w '%{http_code}\n' http://localhost/health
+```
+
+For a template instance, substitute its actual socket, for example `$XDG_RUNTIME_DIR/lolo-rizon-ai/worker.sock`. A missing socket usually means the worker exited or the gateway is using a different path. Check the worker journal for startup errors. A missing page publisher, an unavailable browser, or a YouTube key restriction can affect one tool while the health check still succeeds. Use the Requests view for the affected mention. A publication receipt, the gateway’s IRC socket write and an echo from the connected IRC peer are three distinct observations.
+
 ## Spending
 
 Ask Lolo in a channel, for example “What did my last question cost?” or “Show my token usage this month.” The owner can also ask for a network-wide breakdown or a currently visible user's spending. The gateway resolves nick and hostmask and applies the same identity across channels. Dates follow Europe/Mariehamn. Each report excludes its own request.
 
 SQLite stores a receipt for each provider operation, including progress messages, model rounds, attachment analysis, image edits and SVG authoring. The dashboard streams the list-price cost per operation. Reports show known USD, unpriced or unresolved activity, and when tracking began. Prices are versioned at settlement in integer nanodollars. Cash invoices may include account adjustments. Search uses the provider's billable request counter. [OpenAI pricing](https://developers.openai.com/api/docs/pricing) · [Prompt cache accounting](https://developers.openai.com/api/docs/guides/prompt-caching) · [Image and SVG pricing](https://developers.openai.com/api/docs/guides/image-generation)
 
-The usage ledger assumes the Browserbase Free plan. The ledger counts successful fetches and sessions and records observed session time. The included 1,000 fetches and one browser hour are shared account allowances. Botbin counts uploaded bytes, and Python records local invocations and elapsed time. [Browserbase pricing](https://www.browserbase.com/pricing)
+Browserbase receipts count fetches, sessions and observed session time. Botbin uploads record bytes, YouTube Data API calls record requests by method, and Python records local invocations and elapsed time. The ledger’s OpenAI dollar amounts use the pricing table shipped in this checkout. Subscription charges, Suno credits and other external account charges require the provider’s own records.
 
 ## Developer checks
 
