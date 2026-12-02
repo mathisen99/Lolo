@@ -1,0 +1,22 @@
+[Unit]
+Description=Lolo IRC gateway for %i
+Wants=lolo-worker@%i.service
+After=lolo-worker@%i.service network-online.target
+
+[Service]
+Type=exec
+ExecStart=%h/Projects/Lolo/bin/lolo-gateway
+WorkingDirectory=%h/Projects/Lolo
+Environment=IRC_TLS_ADDRESS=unconfigured
+Environment=LOLO_STATE_DIR=%h/.local/state/lolo-%i
+Environment=LOLO_TOOL_SOCKET=%t/lolo-%i-gateway/tools.sock
+Environment=LOLO_WORKER_SOCKET=%t/lolo-%i-ai/worker.sock
+EnvironmentFile=%h/.config/lolo/%i.env
+RuntimeDirectory=lolo-%i-gateway
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

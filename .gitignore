@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+bin/
+.venv/
+*.sock
+*.sock.lock
+gateway.lock
+lolo.sqlite3
+lolo.sqlite3-shm
+lolo.sqlite3-wal
+owner.pass
+*.env
+*.log
+/.aws/
+/.codex/
+/.agents/

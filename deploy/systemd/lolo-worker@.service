@@ -1,0 +1,17 @@
+[Unit]
+Description=Lolo channel AI worker for %i
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/env LOLO_TOOL_SOCKET=%t/lolo-%i-gateway/tools.sock LOLO_WORKER_SOCKET=%t/lolo-%i-ai/worker.sock %h/Projects/Lolo/bin/lolo-worker
+Environment=LOLO_PYTHON_VENV=%h/Projects/Lolo/.venv
+EnvironmentFile=%h/.config/lolo/worker.env
+EnvironmentFile=-%h/.config/lolo/game-worker.env
+RuntimeDirectory=lolo-%i-ai
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

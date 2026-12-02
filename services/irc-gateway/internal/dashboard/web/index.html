@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lolo · Gateway logs</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/viewer.js"></script>
+  </head>
+  <body>
+    <main>
+      <header class="mast">
+        <div class="brand">
+          <span class="signal" aria-hidden="true">⌁</span> Lolo
+        </div>
+        <h1>Gateway logs</h1>
+        <p id="gateway" role="status">Checking gateway…</p>
+      </header>
+      <section class="console" aria-label="Log viewer">
+        <div class="toolbar">
+          <nav aria-label="Log view">
+            <button type="button" id="requests-view" aria-pressed="true">
+              Requests
+            </button>
+            <button type="button" id="games-view" aria-pressed="false">
+              Games
+            </button>
+            <button type="button" id="events-view" aria-pressed="false">
+              All events
+            </button>
+          </nav>
+          <span id="live" role="status">Connecting</span
+          ><button id="pause">Pause</button>
+        </div>
+        <form id="filters" role="search">
+          <label class="search"
+            >Search<input
+              name="q"
+              type="search"
+              placeholder="Search events" /></label
+          ><label
+            >Severity<select name="level">
+              <option value="">All levels</option>
+              <option>DEBUG</option>
+              <option>INFO</option>
+              <option>WARN</option>
+              <option>ERROR</option>
+            </select></label
+          ><label
+            >Component<input
+              name="component"
+              placeholder="All components"
+              list="parts" /></label
+          ><datalist id="parts">
+            <option>gateway</option>
+            <option>ai</option>
+            <option>games</option>
+            <option>irc</option>
+            <option>commands</option>
+            <option>access</option>
+            <option>logging</option></datalist
+          ><label>Channel<input name="channel" placeholder="#channel" /></label
+          ><label
+            >Numeric<input
+              name="numeric"
+              placeholder="001"
+              maxlength="3" /></label
+          ><label
+            >Connection<input name="connection" placeholder="Attempt ID"
+          /></label>
+          <button type="button" id="clear-focus" hidden></button>
+        </form>
+        <p id="gap" role="status" hidden></p>
+        <div class="columns" id="columns" aria-hidden="true">
+          <span>Local time</span><span>Level</span><span>Component</span
+          ><span>Event</span>
+        </div>
+        <div id="rows"></div>
+        <p id="empty">Waiting for events…</p>
+        <button id="older" hidden>Load earlier events</button>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,63 @@
+package openai
+
+import (
+	"context"
+	sdk "github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/responses"
+	"lolo.local/ai-worker/internal/features/attachment"
+	"lolo.local/ai-worker/internal/features/citations"
+	"lolo.local/ai-worker/internal/meter"
+	"lolo.local/contracts/ircformat"
+	v1 "lolo.local/contracts/v1"
+)
+
+// Give the coordinator one bounded opportunity to explain a partial outcome,
+// without sending an unchecked draft or allowing more external actions.
+func (g *Generator) explainVerificationGap(ctx context.Context, q v1.Request, reply v1.Reply, p responses.ResponseNewParams, sources citations.Set) v1.Reply {
+	if g.run == nil || g.run.depth > 0 || ctx.Err() != nil {
+		return unverifiedMath(reply)
+	}
+	p.ToolChoice = responses.ResponseNewParamsToolChoiceUnion{}
+	if len(p.Tools) > 0 {
+		p.ToolChoice.OfToolChoiceMode = sdk.Opt(responses.ToolChoiceOptionsNone)
+	}
+	p.MaxOutputTokens = sdk.Int(512)
+	p.Input.OfInputItemList = append(p.Input.OfInputItemList, responses.ResponseInputItemParamOfMessage("A verified calculation could not be completed. Give a brief useful answer in the speaker's language from the successful tool outputs already available. Identify the specific unfinished work and why. Omit unchecked derived figures and claims of completed publication. Describe only the verification that actually occurred.", "developer"))
+	resp, err := meter.Response(ctx, g.client, "openai.chat", p)
+	if err != nil {
+		return unverifiedMath(reply)
+	}
+	addUsage(&reply.Usage, *responseUsage(resp))
+	reply.Usage.Rounds++
+	if needsEvidence, _ := (mathEvidence(nil)).mathDraft(resp); resp.Status != "completed" || needsEvidence {
+		return unverifiedMath(reply)
+	}
+	reply.Failure = ""
+	readAnswer(&reply, resp, sources, attachment.AvailableLinks(q)...)
+	if reply.Failure != "" {
+		return unverifiedMath(reply)
+	}
+	return reply
+}
+
+// Preserve the reasoning behind the conclusion when the initial answer needs
+// more than three IRC lines but the question has exhausted its tool rounds.
+func (g *Generator) compactFinal(ctx context.Context, q v1.Request, reply v1.Reply, p responses.ResponseNewParams, evidence mathEvidence, sources citations.Set) v1.Reply {
+	if len(p.Tools) > 0 {
+		p.ToolChoice.OfToolChoiceMode = sdk.Opt(responses.ToolChoiceOptionsNone)
+	}
+	p.MaxOutputTokens = sdk.Int(512)
+	p.Input.OfInputItemList = append(p.Input.OfInputItemList, responses.ResponseInputItemParamOfMessage("Your draft will not fit IRC. Rewrite it as at most three short IRC lines. Keep the evidence the speaker asked for, including requested source links, concrete quantities, units and limitations. Drop background and decorative emphasis before dropping the figures.", "developer"))
+	resp, err := meter.Response(ctx, g.client, "openai.chat", p)
+	if err != nil {
+		return reply
+	}
+	addUsage(&reply.Usage, *responseUsage(resp))
+	reply.Usage.Rounds++
+	compact := reply
+	readAnswer(&compact, resp, sources, attachment.AvailableLinks(q)...)
+	if needsEvidence, supported := evidence.mathDraft(resp); compact.Failure == "" && (!needsEvidence || supported) && len(ircformat.Lines(q.ReplyNick(), compact.Answer, q.ReplyBytes)) > 0 {
+		return compact
+	}
+	return reply
+}
