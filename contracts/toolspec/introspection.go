@@ -2,7 +2,7 @@ package toolspec
 
 var Source = Definition{
 	Name: "inspect_source", Minimum: Normal,
-	Description: "Inspect reviewed implementation source shipped with Lolo. Get the release version and official repository URL, list reviewed paths, search for matching lines with context, or read a file excerpt. Search hits and excerpts include GitHub line links when the build identifies its commit. Use a short inclusive read range to cite the precise passage. Snapshot coverage is partial.",
+	Description: "Inspect reviewed implementation source shipped with Lolo. Get the running version, official source repository and download page for prebuilt Linux packages, list reviewed paths, search for matching lines with context, or read a file excerpt. Search hits and excerpts include GitHub line links when the build identifies its commit. Use a short inclusive read range to cite the precise passage. Snapshot coverage is partial.",
 	Fields: map[string]string{
 		"action": "Operation on the public source snapshot.",
 		"query":  "For list, optional substring of a file path. For search, a case-insensitive Go regular expression, including a word, symbol or alternatives. Empty for read and repository.",

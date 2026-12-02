@@ -1,0 +1,17 @@
+[Unit]
+Description=Lolo IRC gateway
+Wants=lolo-worker.service
+After=lolo-worker.service network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/lolo-gateway
+EnvironmentFile=%h/.config/lolo/gateway.env
+RuntimeDirectory=lolo-gateway
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

@@ -73,7 +73,7 @@ func TestSourceBinaryChannelReplay(t *testing.T) {
 					continue
 				}
 				if in.CallID == "repo" {
-					foundRepo = slices.Equal(result.URLs, []string{repo})
+					foundRepo = slices.Equal(result.URLs, []string{repo, repo + "/releases/latest"})
 				}
 				if in.CallID == "line" && len(result.Data.Entries) == 1 {
 					hit := result.Data.Entries[0]

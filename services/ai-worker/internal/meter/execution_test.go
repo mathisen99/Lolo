@@ -23,8 +23,11 @@ func TestSharedOutputReservationsAndCancellation(t *testing.T) {
 	if !ok || n != 1024 {
 		t.Fatal(n, ok)
 	}
-	if !b.Tool() || !b.Tool() || b.Tool() || !b.Round() || b.Round() {
-		t.Fatal("shared tool budget")
+	if got := [3]bool{b.Tool(), b.Tool(), b.Tool()}; got != [3]bool{true, true, false} {
+		t.Fatalf("tool reservations: %v", got)
+	}
+	if got := [2]bool{b.Round(), b.Round()}; got != [2]bool{true, false} {
+		t.Fatalf("round reservations: %v", got)
 	}
 	var releases []func()
 	for range cap(responseSlots) {

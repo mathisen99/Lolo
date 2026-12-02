@@ -84,7 +84,12 @@ func Inspect(action, query, path, start string) v1.ToolResult {
 		if query != "" || path != "" || start != "" {
 			return v1.ToolResult{Status: "invalid_arguments"}
 		}
-		return v1.ToolResult{Status: "ok", Count: 1, Data: map[string]string{"version": release.Version, "repository": repository}, SourceURLs: []string{repository}}
+		downloads := repository + "/releases/latest"
+		return v1.ToolResult{
+			Status: "ok", Count: 1,
+			Data:       map[string]string{"version": release.Version, "repository": repository, "linux_packages": downloads},
+			SourceURLs: []string{repository, downloads},
+		}
 	}
 	position, last := 1, math.MaxInt
 	if action == "read" {

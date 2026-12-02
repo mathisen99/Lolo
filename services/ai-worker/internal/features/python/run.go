@@ -62,7 +62,7 @@ func run(ctx context.Context, venv, code string, network bool, urls []string, in
 	}
 	defer os.RemoveAll(dir)
 	args := []string{"--unshare-all", "--unshare-user", "--disable-userns", "--new-session", "--die-with-parent", "--cap-drop", "ALL", "--clearenv",
-		"--ro-bind", "/usr/lib", "/usr/lib", "--symlink", "usr/lib", "/lib64", "--symlink", "usr/lib", "/lib",
+		"--ro-bind", "/usr/lib", "/usr/lib", "--ro-bind-try", "/lib64", "/lib64", "--symlink", "usr/lib", "/lib",
 		"--ro-bind", interp, "/usr/bin/python", "--symlink", "python", "/usr/bin/python3",
 		"--ro-bind", venv, "/venv", "--dev-bind", "/dev/null", "/dev/null", "--dev-bind", "/dev/urandom", "/dev/urandom",
 		"--size", "33554432", "--tmpfs", "/tmp", "--setenv", "HOME", "/tmp", "--setenv", "OPENBLAS_NUM_THREADS", "1", "--setenv", "OMP_NUM_THREADS", "1", "--setenv", "PATH", "/venv/bin", "--chdir", "/tmp"}

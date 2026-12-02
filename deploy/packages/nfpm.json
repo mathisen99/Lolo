@@ -1,0 +1,17 @@
+{
+  "name": "lolo",
+  "arch": "${LOLO_PACKAGE_ARCH}",
+  "platform": "linux",
+  "version": "${LOLO_PACKAGE_VERSION}",
+  "release": "1",
+  "maintainer": "mathisen99 <mathisen99@users.noreply.github.com>",
+  "description": "A self-hosted AI bot for IRC with a local dashboard.",
+  "homepage": "https://github.com/mathisen99/Lolo",
+  "license": "MIT",
+  "section": "net",
+  "priority": "optional",
+  "depends": [
+    "ca-certificates",
+    "tzdata"
+  ]
+}

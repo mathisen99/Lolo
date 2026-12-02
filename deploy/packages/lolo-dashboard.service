@@ -1,0 +1,13 @@
+[Unit]
+Description=Lolo local IRC dashboard
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/lolo-dashboard
+EnvironmentFile=-%h/.config/lolo/dashboard.env
+UMask=0077
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

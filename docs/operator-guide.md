@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Run these commands from the repository root on Linux with Go 1.27.4 or newer.
+For a prebuilt Arch, Debian or Ubuntu package, follow the [Linux installation guide](linux-packages.md). The commands below build from source on Linux with Go 1.27.4 or newer. Run them from the repository root.
 
 ### 1. Build the programs
 
@@ -49,7 +49,7 @@ For systemd installs, the bundled user units assume a checkout in `~/Projects/Lo
 | YouTube search, video and channel details, playlists and comments | Set `YOUTUBE_API_KEY` to a Google API key for the YouTube Data API v3. Lolo reads publicly available captions separately, without this key. |
 | Browser-backed page reads, screenshots and PDFs | Set `BROWSERBASE_API_KEY`. |
 | Publishing interactive pages, Scrimshaw scores and browser games | Set `BOTBIN_PAGE_KEY` alongside the worker’s `BOTBIN_TOKEN`. |
-| Suno songs | Run `go -C services/ai-worker run ./cmd/lolo-suno` and sign in to the Suno account you want Lolo to use. |
+| Suno songs | Run `lolo-suno` from a package install or `./bin/lolo-suno` from a source build and sign in to the Suno account you want Lolo to use. |
 | Browser game builds and sound effects | Sign in to the local Codex CLI for game builds. Add `ELEVENLABS_API_KEY` if you want generated sound effects. |
 
 For a registered IRC nick, set `IRC_SASL_USERNAME` and `IRC_SASL_PASSWORD` on the gateway. A ZNC setup uses its own bouncer login. [Gateway settings](../services/irc-gateway/.env.example)
@@ -114,7 +114,7 @@ Lolo selects the newest eligible Suno flagship for text and audio-reference song
 
 For an existing track, include a complete Suno song URL the connected account can remix, or paste a direct public HTTPS download link to your own MP3 or WAV (up to 8 MiB). Describe what to preserve or change. For MIDI, include your own .mid or .midi file link (up to 256 KiB) and describe the arrangement. Lolo uploads linked files to the connected Suno account. For an owner request, a raw Botbin file URL returned by a successful Bash command can be used as the source in the same request. For example, “Lolo, play the melody from https://example.com/score.mid as an instrumental synthwave track” or “Lolo, make an acoustic cover of <Suno song link>.”
 
-To connect or reconnect Suno, run `go -C services/ai-worker run ./cmd/lolo-suno` on the desktop that runs the workers. Approve the browser prompt. Both workers pick up the private, renewable grant in `~/.config/lolo/suno/account.json` on the next question. [Suno connector](https://suno.com/mcp)
+To connect or reconnect Suno, run `lolo-suno` (or `./bin/lolo-suno` from a source build) on the desktop that runs the workers. Approve the browser prompt. Both workers pick up the private, renewable grant in `~/.config/lolo/suno/account.json` on the next question. [Suno connector](https://suno.com/mcp)
 
 ### YouTube and web research
 
@@ -199,11 +199,11 @@ The attachment reader accepts public HTTP(S) links to PNG, JPEG, WebP, GIF, PDF,
 Python runs on Linux with a systemd user manager, cgroup v2 and bubblewrap. To prepare the read-only venv from this checkout:
 
 ```sh
-uv venv --python /usr/bin/python .venv
+uv venv --python /usr/bin/python3 .venv
 uv pip sync --python .venv/bin/python --only-binary :all: services/ai-worker/python/requirements.txt
 ```
 
-The service sets `LOLO_PYTHON_VENV` to this project's `.venv`. The pinned libraries include NumPy, SciPy, SymPy, pandas and Pillow. Extend `services/ai-worker/python/requirements.in`, regenerate the lock with the `uv pip compile` invocation at the top of `requirements.txt`, and sync the venv between jobs.
+The source service template uses the checkout’s `.venv`. The packaged worker defaults to `~/.local/share/lolo/venv`. The pinned libraries include NumPy, SciPy, SymPy, pandas and Pillow. Extend `services/ai-worker/python/requirements.in`, regenerate the lock with the `uv pip compile` invocation at the top of `requirements.txt`, and sync the venv between jobs.
 
 Each Python call gets a fresh scratch directory, a 15-second runtime, a 384 MiB memory limit and 8 KiB of captured output. Normal users and admins run offline. The owner can refer to a public URL from the current mention, a retrieved channel message, or a confirmed tool result and ask Python to use its data. In network mode, `lolo_http.get(url)` reads bytes through a per-run broker. It accepts up to four GETs of up to 32 MiB each to the supplied URLs and checks public destinations on redirects. The worker's credentials, home directory and IRC sockets stay outside the sandbox. Set `LOLO_TEST_VENV` to the absolute venv path to include real sandbox and owner-network checks in the test suite.
 
@@ -253,7 +253,7 @@ FROM news_embed_usage GROUP BY day, kind, status ORDER BY day DESC;
 
 ## Claim the owner and manage users
 
-The existing owner claim persists across upgrades. For first setup, stop the gateway and run `./bin/lolo-gateway owner claim 'YourNick!ident@your.cloak'` locally against the configured network and state directory.
+Package installs put `lolo-gateway` on your PATH. In this section, replace `./bin/lolo-gateway` with `lolo-gateway` when using a package. The existing owner claim persists across upgrades. For first setup, stop the gateway and run `./bin/lolo-gateway owner claim 'YourNick!ident@your.cloak'` locally against the configured network and state directory.
 
 The worker builds the model’s instruction prompt from the same definitions it uses to advertise tools for that turn. The model sees each available tool’s purpose and permitted operations and chooses from them in context. For a change to channel membership, identity roles or permissions, a separate model call checks that the verified speaker requested the proposed action. The gateway checks the current role and resolves the identity again before execution. IRC membership changes report the actual server acknowledgement or rejection when available.
 
@@ -309,7 +309,7 @@ A standing request such as “Lolo, always reply to me in English” saves a pre
 
 ## Source code and request history
 
-Ask “Lolo, where is your repository?” for the project URL, or “Lolo, which lines set the recent-history limit?” for a link to the implementation. The model can search reviewed source and read an exact line range. A worker built from a clean Git checkout links to the full build commit, so later edits on `main` preserve the original citation. A dirty or unstamped build can still cite local paths and line numbers. For an official source archive, builders can supply its verified public commit with `-ldflags="-X lolo.local/ai-worker/internal/features/selfsource.archiveRevision=<full-commit-sha>"` when building the worker.
+Ask “Lolo, where can I download you?” for the official Linux packages, “Lolo, where is your repository?” for the project URL, or “Lolo, which lines set the recent-history limit?” for a link to the implementation. The model can search reviewed source and read an exact line range. A worker built from a clean Git checkout links to the full build commit, so later edits on `main` preserve the original citation. A dirty or unstamped build can still cite local paths and line numbers. For an official source archive, builders can supply its verified public commit with `-ldflags="-X lolo.local/ai-worker/internal/features/selfsource.archiveRevision=<full-commit-sha>"` when building the worker.
 
 Lolo can find requests by topic, time order, or a request or message ID, and page through their recorded activity. The activity tool covers seven days on the current network and channel through the moment of lookup. It can confirm that a new public mention has queued during the current answer. The gateway processes one answer per channel at a time and checks that the asker is still present before delivery. It includes public mentions, publicly answered requests, and the asker's own attempts there. It reports recorded tool starts, provider usage, lifecycle events, and recognized outcome codes. Raw commands, logs, arguments, credentials, and tool output are excluded. Earlier requests without message links can still be found by time or request ID.
 
@@ -328,7 +328,7 @@ The dashboard retains seven days of event history. The gateway writes structured
 ./bin/lolo-gateway trace stop
 ```
 
-Trace bodies are visible in the local dashboard for at most 24 hours. PM bodies, authentication payloads, channel keys and owner verification arguments are excluded. The terminal omits all message bodies. The gateway prunes expired data on startup and every five minutes while running. The dashboard enforces the age limits when reading history, including while the gateway is offline.
+The gateway keeps its trace socket in the state directory and refuses to replace a regular file there. Trace bodies are visible in the local dashboard for at most 24 hours. PM bodies, authentication payloads, channel keys and owner verification arguments are excluded. The terminal omits all message bodies. The gateway prunes expired data on startup and every five minutes while running. The dashboard enforces the age limits when reading history, including while the gateway is offline.
 
 ## Spending
 

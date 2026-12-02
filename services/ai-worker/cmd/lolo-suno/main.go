@@ -15,10 +15,10 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	err := suno.Connect(ctx, func(link string) {
-		if err := exec.Command("xdg-open", link).Start(); err != nil {
-			fmt.Println("Open this Suno sign-in URL on the worker machine:", link)
-		} else {
-			fmt.Println("Opened Suno sign-in in your browser. Waiting for approval.")
+		fmt.Println("Open this Suno sign-in URL in a browser on the worker machine:", link)
+		cmd := exec.CommandContext(ctx, "xdg-open", link)
+		if cmd.Start() == nil {
+			go func() { _ = cmd.Wait() }()
 		}
 	})
 	if err != nil {

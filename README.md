@@ -42,7 +42,9 @@ After a disconnect, Lolo reconnects, reclaims its nick and rejoins its channels.
 
 ## Run your own
 
-On Linux, build Lolo with Go 1.27.4 or newer and choose a channel. The worker needs `OPENAI_API_KEY` and `BOTBIN_TOKEN` to start. For YouTube search, video details and comments, set `YOUTUBE_API_KEY` to your Google API key for YouTube. [Quick start](docs/operator-guide.md#quick-start) · [Keys for optional features](docs/operator-guide.md#keys-and-logins-for-optional-features)
+Download a prebuilt package for **Arch Linux, Debian or Ubuntu**. Choose your IRC channel and put `OPENAI_API_KEY` and `BOTBIN_TOKEN` in the worker’s private settings. Add `YOUTUBE_API_KEY` for YouTube search, details and comments. [Download Lolo 8.0.0](https://github.com/mathisen99/Lolo/releases/tag/v8.0.0) · [Install and run it](docs/linux-packages.md)
+
+To build from source on Linux, you’ll need Go 1.27.4 or newer. [Source quick start](docs/operator-guide.md#quick-start)
 
 **Channel history.** Lolo keeps up to 90 days of public channel chat on the host. Private messages stay out of the archive. When you ask a question, Lolo can send relevant chat to OpenAI to answer it. [How channel history works](docs/operator-guide.md#conversation-and-memory)
 
@@ -70,6 +72,10 @@ Paths beginning with `cmd/` or `internal/` are relative to `services/irc-gateway
 | `internal/control` | Private Unix socket for time-limited channel traces. |
 | `internal/dashboard` | Read-only HTTP API, event stream, dark viewer and [ImageGen artwork](services/irc-gateway/internal/dashboard/ARTWORK.md). |
 | `internal/workerclient`, `internal/conversation` and shared `contracts/ircformat` | Private worker transport, speaker-labelled context and IRC-native answer rendering. |
+
+### Building release packages
+
+From a clean checkout, run `python3 deploy/packages/build.py /tmp/lolo-packages` with Go and nFPM 2.49.0 on your PATH. This builds the four executables, both Debian architectures, the Arch package and `SHA256SUMS`. Test the package-manager installs before publishing the artifacts on the matching GitHub release.
 
 ### Updating the public source snapshot
 
