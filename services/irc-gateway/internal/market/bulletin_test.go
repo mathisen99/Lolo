@@ -18,13 +18,13 @@ func mustParse(t *testing.T, body string) Bulletin {
 func TestDecimalPricesUnitsAndDirections(t *testing.T) {
 	old := mustParse(t, "market close: BTC $0009.00010 | BRK.B 4.500 EUR | FLAT ¥8 | ZERO 0 | SWAP GBP 12 | TINY 200000.111 | NEG -2")
 	newer := mustParse(t, "market open: BTC $09.00015 | BRK.B EUR 4.125 | FLAT ¥8.00 | ZERO 0.1 | SWAP USD 13 | NEW 3 | TINY 200000.112 | NEG -1")
-	closes := map[string]Close{}
+	closes := map[string]Quote{}
 	for _, q := range old.Quotes {
-		closes[q.Symbol] = Close{"2026-11-30", q}
+		closes[q.Symbol] = q
 	}
-	out := newer.Line("2026-11-30", closes, 320)
-	want := "\x0303▲<0.01%\x0f \x0304▼8.33%\x0f \x0314→0.00%\x0f \x0303▲n/a\x0f \x0314?unit\x0f \x0314?close\x0f \x0303▲<0.01%\x0f \x0303▲n/a\x0f"
-	if !strings.Contains(out, "ticker order | "+want+" | 4 up / 1 down / 1 flat / 2 unknown") || len(out) > 320 {
+	out := newer.Line(closes, 320)
+	want := "| BTC \x0303▲<0.01%\x0f BRK.B \x0304▼8.33%\x0f FLAT \x0314→0.00%\x0f ZERO \x0303▲n/a\x0f SWAP \x0314?unit\x0f NEW \x0314?close\x0f TINY \x0303▲<0.01%\x0f NEG \x0303▲n/a\x0f | 4 up / 1 down / 1 flat / 2 unknown"
+	if out != want {
 		t.Fatal(out)
 	}
 	if !old.Same(mustParse(t, "market close: NEG -2 | TINY 200000.1110 | ZERO 0.00 | FLAT ¥8 | BRK.B EUR 4.5 | BTC $9.0001 | SWAP 12 GBP")) {
@@ -56,37 +56,32 @@ func TestFullSizeBulletinSummarizesEveryPosition(t *testing.T) {
 	if len(b.Quotes) < 100 {
 		t.Fatal(len(b.Quotes))
 	}
-	line := b.Line("", nil, 390)
-	if line != credit+" · regular close unavailable | "+fmt.Sprint(len(parts))+" unknown" {
+	line := b.Line(nil, 390)
+	if line != "| "+fmt.Sprint(len(parts))+" unknown" {
 		t.Fatal(line)
 	}
 }
 
-func TestMixedDatesAndUnroundedLeadersUnderRelayedLimit(t *testing.T) {
-	old := mustParse(t, "market close: A 100000 | B 100000 | C 100000 | D 100000 | E 10 | F 9 | G 2 | H 3")
-	current := mustParse(t, "market mid: A 100001 | B 100002 | C 99999 | D 99998 | E 11 | F 9 | G 2 | H 3 | X 1")
-	bases := map[string]Close{}
-	for _, q := range old.Quotes {
-		date := "2026-12-01"
-		if q.Symbol == "B" || q.Symbol == "D" {
-			date = "2026-11-27"
+func TestLineByteLimits(t *testing.T) {
+	old := mustParse(t, "market close: ANT 100")
+	current := mustParse(t, "market mid: ANT 100.93")
+	closes := map[string]Quote{"ANT": old.Quotes[0]}
+	const colored = "| ANT \x0303▲0.93%\x0f | 1 up"
+	const plain = "| ANT ▲0.93% | 1 up"
+	const totals = "| 1 up"
+	for _, tc := range []struct {
+		limit int
+		want  string
+	}{
+		{len(colored), colored},
+		{len(colored) - 1, plain},
+		{len(plain), plain},
+		{len(plain) - 1, totals},
+		{len(totals), totals},
+		{len(totals) - 1, ""},
+	} {
+		if got := current.Line(closes, tc.limit); got != tc.want {
+			t.Errorf("limit %d: got %q, want %q", tc.limit, got, tc.want)
 		}
-		bases[q.Symbol] = Close{date, q}
 	}
-	// E is missing, leaving two very small gains that display the same percentage.
-	delete(bases, "E")
-	got := current.Line("2026-12-01", bases, 197)
-	for _, v := range []string{"vs regular closes 2026-11-27…2026-12-01", "2 up / 2 down / 3 flat / 2 unknown", "top gain B \x0303▲<0.01%\x0f@2026-11-27", "top drop D \x0304▼<0.01%\x0f@2026-11-27"} {
-		if !strings.Contains(got, v) {
-			t.Fatal(v, got)
-		}
-	}
-	if len(got) > 197 || strings.Contains(got, "ticker order") {
-		t.Fatal(got)
-	}
-	tight := current.Line("2026-12-01", bases, 86)
-	if !strings.Contains(tight, "vs regular closes 2026-11-27…2026-12-01 | ▲2 ▼2 →3 ?2") || len(tight) > 86 {
-		t.Fatal(tight)
-	}
-
 }

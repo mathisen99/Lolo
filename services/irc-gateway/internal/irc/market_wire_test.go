@@ -12,7 +12,7 @@ import (
 	"github.com/lrstanley/girc"
 )
 
-const afterHoursMid = "afterhours mid: GSPC 7404.2 | NVDA 155.99 | ARM 176.36 | AMD 457.22 | NET 329.0 | DDOG 185.0 | TSLA 421.7 | SPCX 136.1 | ANT 109.0"
+const afterHoursMid = "afterhours mid: GSPC 7402.388 | NVDA 151.757 | ARM 173.957 | AMD 457.946 | NET 329.737 | DDOG 188.013 | TSLA 424.672 | SPCX 139.892 | ANT 111.669"
 
 // A FIFO marker after handling ingress bounds the capture without a timing guess.
 func marketWire(t *testing.T, s *session) func(string) []string {
@@ -67,8 +67,8 @@ func TestMarketAfterHoursSingleWireMessage(t *testing.T) {
 	saveMarket(t, g, testMarketMask, "#robots", "baseline", newClose, at)
 	send := marketWire(t, s)
 	lines := send(afterHoursMid)
-	expected := "PRIVMSG #robots :\x02stylometer moves\x02 · vs regular close " + at.Format(time.DateOnly) + " · ticker order | " +
-		"\x0304▼0.02%\x0f \x0304▼0.47%\x0f \x0304▼1.74%\x0f \x0304▼1.42%\x0f \x0304▼1.06%\x0f \x0303▲0.07%\x0f \x0304▼0.65%\x0f \x0304▼1.02%\x0f \x0304▼1.48%\x0f | 1 up / 8 down\r\n"
+	expected := "PRIVMSG #robots :| GSPC \x0304▼0.04%\x0f NVDA \x0304▼3.17%\x0f ARM \x0304▼3.08%\x0f AMD \x0304▼1.26%\x0f NET \x0304▼0.84%\x0f " +
+		"DDOG \x0303▲1.70%\x0f TSLA \x0303▲0.05%\x0f SPCX \x0303▲1.74%\x0f ANT \x0303▲0.93%\x0f | 4 up / 5 down\r\n"
 	if len(lines) != 1 || lines[0] != expected {
 		t.Fatalf("wire lines %q", lines)
 	}
@@ -101,7 +101,7 @@ func TestMarketLargeMovesFitOneWireMessage(t *testing.T) {
 		t.Fatalf("wire: %q", lines)
 	}
 	line := lines[0]
-	if !strings.Contains(line, "8 up / 1 down") || !strings.Contains(line, "top gain LONGTICKERNAME00") || !strings.Contains(line, "top drop LONGTICKERNAME08") || strings.Contains(line, "ticker order") || len(line)+len(prefix)+2 > 512 {
+	if line != "PRIVMSG #robots :| 8 up / 1 down\r\n" || len(line)+len(prefix)+2 > 512 {
 		t.Fatal(line)
 	}
 	t.Logf("fallback %d bytes, %d including simulated server prefix", len(line), len(line)+len(prefix)+2)
@@ -130,7 +130,7 @@ func TestMarketManyPositionsOnWire(t *testing.T) {
 	for i := 0; appendQuote(fmt.Sprintf("%02d", i)); i++ {
 	}
 	lines := marketWire(t, s)(body)
-	if n < 90 || len(lines) != 1 || !strings.Contains(lines[0], fmt.Sprintf("regular close unavailable | %d unknown", n)) {
+	if n < 90 || len(lines) != 1 || lines[0] != fmt.Sprintf("PRIVMSG #robots :| %d unknown\r\n", n) {
 		t.Fatal(n, lines)
 	}
 	t.Logf("%d source positions, one %d-byte IRC message", n, len(lines[0]))

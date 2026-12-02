@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
-)
 
-const credit = "\x02stylometer moves\x02"
+	"github.com/lrstanley/girc"
+)
 
 var heading = regexp.MustCompile("^(market|premarket|afterhours) (open|mid|close)$")
 var symbol = regexp.MustCompile("^[A-Z0-9^][A-Z0-9.^=_/-]{0,15}$")
@@ -86,27 +86,21 @@ func (b Bulletin) Same(other Bulletin) bool {
 	return true
 }
 
-type Close struct {
-	Date  string
-	Quote Quote
-}
-
 // A missing percentage can still have a direction when the close was zero or negative.
 type movement struct {
 	cell       string
 	direction  int
 	comparable bool
-	percent    *big.Rat // Signed and unrounded for selecting the largest moves.
 }
 
-func change(q Quote, base Close) movement {
-	if base.Date == "" {
+func change(q, base Quote) movement {
+	if base.value == nil {
 		return movement{cell: "\x0314?close\x0f"}
 	}
-	if q.Unit != base.Quote.Unit {
+	if q.Unit != base.Unit {
 		return movement{cell: "\x0314?unit\x0f"}
 	}
-	delta := new(big.Rat).Sub(q.value, base.Quote.value)
+	delta := new(big.Rat).Sub(q.value, base.value)
 	m := movement{direction: delta.Sign(), comparable: true}
 	arrow := "\x0314→"
 	switch m.direction {
@@ -116,10 +110,10 @@ func change(q Quote, base Close) movement {
 		arrow = "\x0304▼"
 	}
 	magnitude := "n/a"
-	if base.Quote.value.Sign() > 0 {
-		m.percent = new(big.Rat).Quo(delta, base.Quote.value)
-		m.percent.Mul(m.percent, big.NewRat(100, 1))
-		rounded := new(big.Rat).Abs(m.percent).FloatString(2)
+	if base.value.Sign() > 0 {
+		percent := new(big.Rat).Quo(delta, base.value)
+		percent.Mul(percent, big.NewRat(100, 1))
+		rounded := new(big.Rat).Abs(percent).FloatString(2)
 		if rounded == "0.00" && m.direction != 0 {
 			rounded = "<0.01"
 		}
@@ -145,80 +139,33 @@ func (b breadth) String() string {
 }
 
 // Line returns at most one complete IRC body. Byte limits include native formatting.
-func (b Bulletin) Line(baseline string, closes map[string]Close, limit int) string {
+func (b Bulletin) Line(closes map[string]Quote, limit int) string {
 	var cells []string
 	var counts breadth
-	var best, worst *big.Rat
-	var gain, loss string
-	oldest, newest := "", ""
 	for _, q := range b.Quotes {
-		base := closes[q.Symbol]
-		m := change(q, base)
-		cell := m.cell
-		if m.comparable {
-			if oldest == "" || base.Date < oldest {
-				oldest = base.Date
-			}
-			if base.Date > newest {
-				newest = base.Date
-			}
-			if base.Date != baseline {
-				cell += "@" + base.Date
-			}
-		}
-		cells = append(cells, cell)
+		m := change(q, closes[q.Symbol])
+		cells = append(cells, q.Symbol+" "+m.cell)
 		switch {
 		case !m.comparable:
 			counts.unknown++
 		case m.direction > 0:
 			counts.up++
-			if m.percent != nil && (best == nil || m.percent.Cmp(best) > 0) {
-				best = m.percent
-				gain = "top gain " + q.Symbol + " " + m.cell + "@" + base.Date
-			}
 		case m.direction < 0:
 			counts.down++
-			if m.percent != nil && (worst == nil || m.percent.Cmp(worst) < 0) {
-				worst = m.percent
-				loss = "top drop " + q.Symbol + " " + m.cell + "@" + base.Date
-			}
 		default:
 			counts.flat++
 		}
 	}
-	basis := "vs regular close " + baseline
-	if baseline == "" {
-		basis = "regular close unavailable"
+	totals := "| " + counts.String()
+	full := "| " + strings.Join(cells, " ") + " " + totals
+	if len(full) <= limit {
+		return full
 	}
-	totals := counts.String()
-	ordered := credit + " · " + basis + " · ticker order | " + strings.Join(cells, " ")
-	if len(ordered) <= limit {
-		if full := ordered + " | " + totals; len(full) <= limit {
-			return full
-		}
-		return ordered
+	if plain := girc.StripRaw(full); len(plain) <= limit {
+		return plain
 	}
-	// Report the whole list's breadth, with dated extrema when they fit.
-	if oldest != "" && oldest != newest {
-		basis = "vs regular closes " + oldest + "…" + newest
-	} else if newest != "" {
-		basis = "vs regular close " + newest
+	if len(totals) <= limit {
+		return totals
 	}
-	summary := credit + " · " + basis + " | " + totals
-	if len(summary) > limit {
-		// A long relay prefix can leave room only for dates and directional counts.
-		summary = fmt.Sprintf("%s · %s | ▲%d ▼%d →%d ?%d", credit, basis, counts.up, counts.down, counts.flat, counts.unknown)
-		if len(summary) > limit {
-			return ""
-		}
-	}
-	for _, leader := range []string{gain, loss} {
-		if oldest == newest {
-			leader = strings.TrimSuffix(leader, "@"+newest)
-		}
-		if leader != "" && len(summary)+len(" | ")+len(leader) <= limit {
-			summary += " | " + leader
-		}
-	}
-	return summary
+	return ""
 }

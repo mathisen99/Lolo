@@ -89,12 +89,12 @@ func TestMarketRegularCloseAndAfterhoursThroughChannelIngress(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatal(lines)
 	}
-	for _, v := range []string{"PRIVMSG #robots :\x02stylometer moves\x02", prev.Format(time.DateOnly), "8 up / 1 down", "\x0303▲8.39%\x0f", "\x0304▼0.24%\x0f"} {
+	for _, v := range []string{"PRIVMSG #robots :| GSPC ", "| 8 up / 1 down", "AMD \x0303▲8.39%\x0f", "SPCX \x0304▼0.24%\x0f"} {
 		if !strings.Contains(lines[0], v) {
 			t.Fatalf("missing %q in %q", v, lines[0])
 		}
 	}
-	if strings.Contains(lines[0], "AMD") || strings.Contains(lines[0], "463.79") {
+	if strings.Contains(lines[0], "463.79") {
 		t.Fatal(lines)
 	}
 	// Reopen the persisted DB to exercise the first live input after reconnect.
@@ -110,11 +110,8 @@ func TestMarketRegularCloseAndAfterhoursThroughChannelIngress(t *testing.T) {
 		t.Fatal("replayed close", out)
 	}
 	after := marketFeed(t, s, ":"+testMarketMask+" PRIVMSG #robots :afterhours mid: AMD 464.79 | SPCX 137.5 | NEW 1")
-	joined := strings.Join(after, " ")
-	for _, v := range []string{today.Format(time.DateOnly), "▲0.22%", "→0.00%", "?close"} {
-		if !strings.Contains(joined, v) {
-			t.Fatal(joined)
-		}
+	if len(after) != 1 || after[0] != "PRIVMSG #robots :| AMD \x0303▲0.22%\x0f SPCX \x0314→0.00%\x0f NEW \x0314?close\x0f | 1 up / 1 flat / 1 unknown" {
+		t.Fatal(after)
 	}
 	var n int
 	if err = g.DB.QueryRow("SELECT count(*) FROM billing_requests").Scan(&n); err != nil || n != 0 {
@@ -203,7 +200,7 @@ func TestMarketOlderClosesAndFreshTradingDay(t *testing.T) {
 	body := "market open: NEW 2 | AMD 450"
 	saveMarket(t, g, testMarketMask, "#robots", "yesterday", body, previous.Add(time.Hour))
 	got := strings.Join(marketFeed(t, s, ":"+testMarketMask+" PRIVMSG #robots :"+body), " ")
-	if !strings.Contains(got, "@"+older.Format(time.DateOnly)) || !strings.Contains(got, "regular close "+previous.Format(time.DateOnly)) || !strings.Contains(got, "▲100.00%") {
+	if got != "PRIVMSG #robots :| NEW \x0303▲100.00%\x0f AMD \x0314→0.00%\x0f | 1 up / 1 flat" {
 		t.Fatal(got)
 	}
 	if got := marketFeed(t, s, ":"+testMarketMask+" PRIVMSG #robots :market open: NEW 2 | AMD 451"); len(got) != 0 {

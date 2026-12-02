@@ -72,8 +72,7 @@ func (s *session) marketLine(key, person, text string, e *girc.Event, at, now ti
 	}
 	local := at.In(marketZone)
 	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, marketZone)
-	latest := ""
-	closes := make(map[string]market.Close)
+	closes := make(map[string]market.Quote)
 	wanted := make(map[string]bool, len(b.Quotes))
 	for _, q := range b.Quotes {
 		wanted[q.Symbol] = true
@@ -92,17 +91,14 @@ func (s *session) marketLine(key, person, text string, e *girc.Event, at, now ti
 		if old.Session != "market close" || !stamp.Before(at) || sameDay && !strings.HasPrefix(b.Session, "afterhours ") {
 			return true
 		}
-		date := stamp.In(marketZone).Format(time.DateOnly)
-		if latest == "" {
-			latest = date
-		}
 		for _, q := range old.Quotes {
-			if wanted[q.Symbol] && closes[q.Symbol].Date == "" {
-				closes[q.Symbol] = market.Close{Date: date, Quote: q}
+			if wanted[q.Symbol] {
+				closes[q.Symbol] = q
+				delete(wanted, q.Symbol)
 			}
 		}
 		// Still inspect today's remaining rows for a duplicate.
-		return sameDay || len(closes) < len(wanted)
+		return sameDay || len(wanted) > 0
 	})
 	if err != nil {
 		s.g.log(s.id, "WARN", "market.archive", "Market recap skipped because the archive was unavailable")
@@ -111,7 +107,7 @@ func (s *session) marketLine(key, person, text string, e *girc.Event, at, now ti
 	if duplicate || seen {
 		return ""
 	}
-	return b.Line(latest, closes, s.channelLineLimit(key, key))
+	return b.Line(closes, s.channelLineLimit(key, key))
 }
 
 // Reserve half of the paced writer queue for other traffic.
