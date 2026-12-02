@@ -6,7 +6,7 @@ Lolo is an AI bot for IRC that you can run yourself. If someone posted a link ye
 
 **Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.0.0 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
 
-I also built a private publishing API on Botbin for interactive pages and revisions, playable Scrimshaw scores and browser games. These features need a separate key (`BOTBIN_PAGE_KEY`) that I manage. You can leave it blank for chat and ordinary uploads.
+I also built a private publishing API on Botbin for interactive pages and revisions, playable Scrimshaw scores and browser games. If you want any of those, ask me for a publisher key for your Botbin account and tell me which features you want. Use it as `BOTBIN_PAGE_KEY` alongside the upload token from that same account. You can leave it blank for chat and ordinary uploads. [Botbin’s Lolo setup](https://botbin.net/how-to-use#lolo-publishing)
 
 [Run your own](#run-your-own) · [Operator guide](docs/operator-guide.md)
 
