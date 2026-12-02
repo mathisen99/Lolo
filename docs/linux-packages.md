@@ -21,7 +21,8 @@ install -m 600 /usr/share/lolo/examples/worker.env ~/.config/lolo/worker.env
 ```
 
 - In `gateway.env`, set `IRC_INITIAL_CHANNEL` to a channel you operate, such as `#your-channel`. The default network is Libera.Chat. Set `IRC_NICK` to the nick you want. If it’s registered, fill in `IRC_SASL_USERNAME` and `IRC_SASL_PASSWORD`.
-- In `worker.env`, fill in `OPENAI_API_KEY` and `BOTBIN_TOKEN`. Add `YOUTUBE_API_KEY` for YouTube search, details and comments. The other keys are optional. [Keys and logins by feature](https://github.com/mathisen99/Lolo/blob/v8.0.0/docs/operator-guide.md#keys-and-logins-for-optional-features)
+- In `worker.env`, set `OPENAI_API_KEY` and `BOTBIN_TOKEN`. The worker needs both to start. Request a Botbin token with `paste:write` and wait for admin approval. [OpenAI API keys](https://platform.openai.com/api-keys) · [Botbin dashboard](https://botbin.net/dashboard)
+- Add `YOUTUBE_API_KEY` for YouTube search, details and comments. Leave `BOTBIN_PAGE_KEY` empty unless you have access to Botbin’s private publisher for interactive pages, playable scores and browser games. [Keys and logins by feature](https://github.com/mathisen99/Lolo/blob/main/docs/operator-guide.md#keys-and-logins-for-optional-features)
 
 ## Start Lolo
 

@@ -4,6 +4,10 @@
 
 Lolo is an AI bot for IRC that you can run yourself. If someone posted a link yesterday and you can’t remember who, ask Lolo. It can find the link in your channel’s history, read the page and answer questions about it.
 
+**Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.0.0 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
+
+I also built a private publishing API on Botbin for interactive pages and revisions, playable Scrimshaw scores and browser games. These features need a separate key (`BOTBIN_PAGE_KEY`) that I manage. You can leave it blank for chat and ordinary uploads.
+
 [Run your own](#run-your-own) · [Operator guide](docs/operator-guide.md)
 
 ## Try it in a channel
@@ -42,7 +46,15 @@ After a disconnect, Lolo reconnects, reclaims its nick and rejoins its channels.
 
 ## Run your own
 
-Download a prebuilt package for **Arch Linux, Debian or Ubuntu**. Choose your IRC channel and put `OPENAI_API_KEY` and `BOTBIN_TOKEN` in the worker’s private settings. Add `YOUTUBE_API_KEY` for YouTube search, details and comments. [Download Lolo 8.0.0](https://github.com/mathisen99/Lolo/releases/tag/v8.0.0) · [Install and run it](docs/linux-packages.md)
+Choose your IRC channel and put your keys in the worker’s private settings.
+
+| Setting | Where to get it |
+| --- | --- |
+| `OPENAI_API_KEY` (required) | [Create an OpenAI API key](https://platform.openai.com/api-keys). |
+| `BOTBIN_TOKEN` (required) | Sign in and request an upload token with the `paste:write` permission. [Botbin dashboard](https://botbin.net/dashboard) |
+| `YOUTUBE_API_KEY` (optional) | For YouTube search, video details and comments, enable the YouTube Data API v3 and create a Google API key. [Google setup guide](https://developers.google.com/youtube/data/getting-started) |
+
+Prebuilt packages are available for **Arch Linux, Debian and Ubuntu**. [Download Lolo 8.0.0](https://github.com/mathisen99/Lolo/releases/tag/v8.0.0) · [Install and run it](docs/linux-packages.md) · [Other optional integrations](docs/operator-guide.md#keys-and-logins-for-optional-features)
 
 To build from source on Linux, you’ll need Go 1.27.4 or newer. [Source quick start](docs/operator-guide.md#quick-start)
 

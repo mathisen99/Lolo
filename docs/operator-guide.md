@@ -16,7 +16,9 @@ This builds the IRC gateway, AI worker, local dashboard and optional Suno login 
 
 ### 2. Start the worker
 
-Set `OPENAI_API_KEY` and `BOTBIN_TOKEN` in the worker’s private environment. Run the worker in its own terminal and leave it running.
+The worker needs `OPENAI_API_KEY` and `BOTBIN_TOKEN` to start, even for plain IRC chat. Create your own OpenAI API key and request a Botbin upload token with `paste:write` from your dashboard. A Botbin admin reviews the request. [OpenAI API keys](https://platform.openai.com/api-keys) · [Botbin dashboard](https://botbin.net/dashboard)
+
+Set both keys in the worker’s private environment. Run the worker in its own terminal and leave it running.
 
 ```sh
 ./bin/lolo-worker
@@ -46,11 +48,11 @@ For systemd installs, the bundled user units assume a checkout in `~/Projects/Lo
 
 | To use | Set up |
 | --- | --- |
-| YouTube search, video and channel details, playlists and comments | Set `YOUTUBE_API_KEY` to a Google API key for the YouTube Data API v3. Lolo reads publicly available captions separately, without this key. |
-| Browser-backed page reads, screenshots and PDFs | Set `BROWSERBASE_API_KEY`. |
-| Publishing interactive pages, Scrimshaw scores and browser games | Set `BOTBIN_PAGE_KEY` alongside the worker’s `BOTBIN_TOKEN`. |
+| YouTube search, video and channel details, playlists and comments | Set `YOUTUBE_API_KEY` to a Google API key for the YouTube Data API v3. Public captions work without this key. [Google setup guide](https://developers.google.com/youtube/data/getting-started) |
+| Browser-backed page reads, screenshots and PDFs | Set `BROWSERBASE_API_KEY` with the key from your [Browserbase settings](https://www.browserbase.com/settings). |
+| Publishing and revising interactive pages, sharing playable Scrimshaw scores and publishing browser games | Botbin checks both the upload token and a private publisher key managed by Mathisen. Leave `BOTBIN_PAGE_KEY` empty unless you have publisher access. |
 | Suno songs | Run `lolo-suno` from a package install or `./bin/lolo-suno` from a source build and sign in to the Suno account you want Lolo to use. |
-| Browser game builds and sound effects | Sign in to the local Codex CLI for game builds. Add `ELEVENLABS_API_KEY` if you want generated sound effects. |
+| Browser game builds and sound effects | Sign in to the local Codex CLI for game builds. Add `ELEVENLABS_API_KEY` if you want generated sound effects. [ElevenLabs API key setup](https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key) |
 
 For a registered IRC nick, set `IRC_SASL_USERNAME` and `IRC_SASL_PASSWORD` on the gateway. A ZNC setup uses its own bouncer login. [Gateway settings](../services/irc-gateway/.env.example)
 
