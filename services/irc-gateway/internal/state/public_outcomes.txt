@@ -210,6 +210,7 @@ requires_user_service
 revision_already_committed
 scrimshaw_delivery_unconfirmed
 scrimshaw_publish_rejected
+scrimshaw_source_unavailable
 scrimshaw_unavailable
 search_auth
 search_configuration

@@ -92,7 +92,9 @@ func TestWorkerBinaryChannelReplay(t *testing.T) {
 	})
 }
 
-func buildFixtureWorker(t *testing.T, source, endpoint, init string) {
+type fixtureReplacement struct{ path, before, after string }
+
+func buildFixtureWorker(t *testing.T, source, endpoint, init string, extra ...fixtureReplacement) {
 	t.Helper()
 	dir := t.TempDir()
 	generator := filepath.Join(source, "internal", "openai", "generate.go")
@@ -117,7 +119,20 @@ func buildFixtureWorker(t *testing.T, source, endpoint, init string) {
 		t.Fatal(err)
 	}
 	overlay := filepath.Join(dir, "overlay.json")
-	mapping, err := json.Marshal(map[string]any{"Replace": map[string]string{generator: replacement}})
+	files := map[string]string{generator: replacement}
+	for _, change := range extra {
+		path := filepath.Join(source, change.path)
+		content, err := os.ReadFile(path)
+		if err != nil || strings.Count(string(content), change.before) != 1 {
+			t.Fatalf("fixture replacement does not match %s", change.path)
+		}
+		copy := filepath.Join(dir, filepath.Base(path))
+		if err := os.WriteFile(copy, []byte(strings.Replace(string(content), change.before, change.after, 1)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		files[path] = copy
+	}
+	mapping, err := json.Marshal(map[string]any{"Replace": files})
 	if err != nil {
 		t.Fatal(err)
 	}

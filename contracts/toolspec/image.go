@@ -1,7 +1,7 @@
 package toolspec
 
 var Image = Definition{
-	Name: "make_image", Mutation: true, Description: "Create or edit one image only on request. Choose the model and file settings from the asker's intent. Honor explicit choices, including in follow-ups. Return the confirmed link.",
+	Name: "make_image", Mutation: true, Description: "Create or edit one image only on request. Choose the model and file settings from the asker's intent. Honor explicit choices, including in follow-ups. Return the confirmed Botbin image viewer link.",
 	Fields: map[string]string{
 		"prompt":     "Visual instructions. Describe the motion and loop for an animation.",
 		"source":     "Exact observed PNG, JPEG or WebP URL or request file handle for an edit, or none for a new image.",

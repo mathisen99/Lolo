@@ -225,7 +225,7 @@ func (g *Generator) runFunction(ctx context.Context, q v1.Request, c call, round
 	case toolspec.Song.Name:
 		out, err = g.createSong(work, q, args, authorize)
 	case toolspec.Scrimshaw.Name:
-		out, err = g.createScrimshaw(work, *args["score"], authorize)
+		out, err = g.createScrimshaw(work, q, *args["score"], authorize)
 	case toolspec.Image.Name:
 		out, err = g.makeImage(work, q, args, authorize)
 	case toolspec.PublishPage.Name:

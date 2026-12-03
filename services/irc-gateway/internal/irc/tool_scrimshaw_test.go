@@ -35,6 +35,8 @@ func TestScrimshawPublicationForNormalIRCUser(t *testing.T) {
 			t.Fatalf("%s %s: got %+v, want %s", id, phase, result, want)
 		}
 	}
+	try("missing", "authorize", "", "", "ok")
+	try("missing", "finish", "scrimshaw_source_unavailable", "", "ok")
 	try("draft", "authorize", "", "", "ok")
 	try("parallel", "authorize", "", "", "already_attempted")
 	try("draft", "finish", "invalid_scrimshaw_score", "", "ok")

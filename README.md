@@ -35,7 +35,7 @@ What you can ask for depends on which services are connected and what your IRC r
 
 ### Making things
 
-- **Images and music.** Draw or edit an image, animate a GIF or make an SVG. Compose a playable Scrimshaw score or make a Suno song from a prompt, audio or MIDI, with or without vocals. [Images](docs/operator-guide.md#images-documents-and-python) · [Music](docs/operator-guide.md#music-and-scores)
+- **Images and music.** Draw or edit an image, animate a GIF or make an SVG. Play a shared Scrimshaw score, compose a new one, or make a Suno song from a prompt, audio or MIDI, with or without vocals. [Images](docs/operator-guide.md#images-documents-and-python) · [Music](docs/operator-guide.md#music-and-scores)
 - **Pastes, pages and games.** Share code as a paste, request a page, check approval or revise it at the same URL. The owner can also build a 2D browser game and track its progress. [Pages](docs/operator-guide.md#interactive-pages-and-revisions) · [Games](docs/operator-guide.md#owner-browser-game-pilot)
 
 ### Running a channel
@@ -108,7 +108,7 @@ The gateway checks the identity of the person who asked. A normal member can use
 | Research and citations | `search_web`, `read_page`, `answer_sources`, `delegate` | Members can search, inspect public web resources, retrieve an earlier answer’s recorded sources and delegate research within their grants. Rendered reads and captures use Browserbase. |
 | YouTube and transcripts | `search_youtube`, `lookup_youtube`, `read_youtube_comments`, `read_transcript` | Members can search the YouTube catalog, inspect details and comment threads, and read timestamped captions. The catalog and comment tools require a YouTube API key. |
 | Documents, code and data | `read_attachment`, `work_file`, `run_python`, `create_paste` | Members can inspect shared attachments, transform request files, run offline Python and publish a file or paste. Python needs the sandbox environment. Its bounded network reads start at owner. |
-| Artwork and music | `make_image`, `create_song`, `create_scrimshaw` | Members can create or edit images, generate songs through the connected Suno account, or compose browser-playable scores with the Botbin publisher. |
+| Artwork and music | `make_image`, `create_song`, `create_scrimshaw` | Members can create or edit images, generate songs through the connected Suno account, or open shared and original Scrimshaw scores in Botbin’s dedicated music player. |
 | Interactive pages | `request_page_approval`, `request_page_revision`, `page_request_status`, `review_page_request`, `publish_page`, `revise_page` | Members can request a build or change and check their requests. Admins can review pending requests, publish directly, or preview and commit a revision. Approval authorizes one specific build or change. Requires the Botbin publisher. |
 | Games | `create_game`, `read_game_task` | The owner can queue a single-player game and check its build or publication status when the game worker is configured. |
 | Feeds and social accounts | `read_feed`, `search_feed_archive`, `manage_feed_watches` | Members can read a feed or search this room’s observed news. Admins can create, inspect, edit, pause, resume or remove ongoing news and social watches. |

@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,9 @@ import (
 
 	sdk "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
+	"lolo.local/ai-worker/internal/features/artifacts"
 	"lolo.local/ai-worker/internal/features/botbin"
+	"lolo.local/ai-worker/internal/features/publicweb"
 	"lolo.local/contracts/toolspec"
 	"lolo.local/contracts/unixhttp"
 	v1 "lolo.local/contracts/v1"
@@ -24,6 +27,70 @@ type scrimshawPublishFunc func(context.Context, string) (botbin.ScrimshawReceipt
 
 func (f scrimshawPublishFunc) Publish(ctx context.Context, score string) (botbin.ScrimshawReceipt, error) {
 	return f(ctx, score)
+}
+
+func TestScrimshawSharedScore(t *testing.T) {
+	const url = "https://scores.example/final"
+	const original = "title Test\r\ncomposer A. Reader\r\n# retain spelling and whitespace\r\n"
+	const link = "https://botbin.net/site/aB0012cD3456"
+	files := new(artifacts.Set)
+	handle, err := files.Put(artifacts.File{Data: []byte(original), MIME: "text/plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(t.Context(), filesKey{}, files)
+	q := v1.Request{History: []v1.Line{{Text: "Corrected score: " + url}}}
+	for _, tc := range []struct {
+		name, input, body, fetchError, denied, want string
+		fetches, publishes                          int
+	}{
+		{name: "observed URL", input: url, body: original, want: "ok", fetches: 1, publishes: 1},
+		{name: "imported text", input: handle, want: "ok", publishes: 1},
+		{name: "unobserved URL", input: "https://scores.example/other", want: "source_url_not_observed"},
+		{name: "permission revoked", input: url, denied: "not_permitted", want: "not_permitted"},
+		{name: "missing raw score", input: url, fetchError: "file_unavailable", want: "scrimshaw_source_unavailable", fetches: 1},
+		{name: "HTML paste viewer", input: url, body: "<!DOCTYPE html><title>Score</title>", want: "invalid_scrimshaw_score", fetches: 1},
+		{name: "binary", input: url, body: "abc\x00def", want: "invalid_scrimshaw_score", fetches: 1},
+		{name: "oversized", input: url, body: strings.Repeat("x", botbin.MaxScrimshawScore+1), want: "invalid_scrimshaw_score", fetches: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			authorized := false
+			fetches, publishes := 0, 0
+			g := Generator{
+				fetchFile: func(_ context.Context, ref string, limit int64) (publicweb.File, error) {
+					fetches++
+					if !authorized || ref != url || limit != botbin.MaxScrimshawScore {
+						t.Fatal("invalid source access", ref, limit)
+					}
+					if tc.fetchError != "" {
+						return publicweb.File{}, errors.New(tc.fetchError)
+					}
+					return publicweb.File{Bytes: []byte(tc.body)}, nil
+				},
+				scrimshaw: scrimshawPublishFunc(func(_ context.Context, score string) (botbin.ScrimshawReceipt, error) {
+					publishes++
+					if !authorized || score != original {
+						t.Fatal("publisher received modified or unauthorized score")
+					}
+					return botbin.ScrimshawReceipt{URL: link}, nil
+				}),
+			}
+			out, err := g.createScrimshaw(ctx, q, tc.input, func(_, _ string) error {
+				if tc.denied != "" {
+					return errors.New(tc.denied)
+				}
+				authorized = true
+				return nil
+			})
+			status := out.result.Status
+			if err != nil {
+				status = err.Error()
+			}
+			if status != tc.want || fetches != tc.fetches || publishes != tc.publishes {
+				t.Fatal(status, fetches, publishes)
+			}
+		})
+	}
 }
 
 func TestScrimshawAgentRepairsRejectedScore(t *testing.T) {

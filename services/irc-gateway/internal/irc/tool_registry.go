@@ -215,7 +215,7 @@ func (s *session) finishExternalCall(q *question, ex execution, c v1.ToolCall) v
 			return v1.ToolResult{Status: "quota_unavailable"}
 		}
 	}
-	if c.Name == toolspec.Scrimshaw.Name && c.Status == "invalid_scrimshaw_score" {
+	if c.Name == toolspec.Scrimshaw.Name && (c.Status == "invalid_scrimshaw_score" || c.Status == "scrimshaw_source_unavailable") {
 		q.scrimshawAttempted = false
 	}
 	if c.Name == toolspec.PublishPage.Name && q.pasteURL == "" {

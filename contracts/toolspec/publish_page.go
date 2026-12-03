@@ -2,7 +2,7 @@ package toolspec
 
 var PublishPage = Definition{
 	Name: "publish_page", Mutation: true, Minimum: Admin,
-	Description: "Publish a complete, interactive single-page website on Botbin for 24 hours. Choose this when interaction or a visual presentation helps the asker. For text with code examples use create_paste. Return the confirmed viewer URL. Publish once per answer.",
+	Description: "Publish a complete, interactive single-page website on Botbin for 24 hours. Accepts custom HTML, CSS and JavaScript for a website with its own interface. For text with code examples use create_paste. Return the confirmed viewer URL. Publish once per answer.",
 	Fields: map[string]string{
 		"html":         "Complete HTML document including styles and scripts. Attach events with addEventListener. External HTTPS images, fonts, media and CORS APIs work. Link bundled libraries with public HTTPS script src and stylesheets with absolute asset URLs. Prefer compact, self-contained code; dynamic imports, inline event attributes and builds are unavailable. Publish only information appropriate to share publicly.",
 		"verification": Botbin.Fields["verification"],
@@ -11,7 +11,7 @@ var PublishPage = Definition{
 
 var PageRequest = Definition{
 	Name: "request_page_approval", Gateway: true, Mutation: true, Minimum: Normal,
-	Description: "Register the speaker's requested interactive page for one-time moderator approval in this channel. Returns the ID and exact brief to show the speaker; the page is built after approval.",
+	Description: "Register the speaker's requested interactive Botbin page for one-time moderator approval in this channel. Returns the ID and exact brief to show the speaker; the page is built after approval.",
 	Fields:      map[string]string{"brief": "A concise, self-contained description of the requested page including relevant details from the exchange."},
 }
 var PageReview = Definition{
