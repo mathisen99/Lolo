@@ -60,7 +60,14 @@ func (f *fixture) applyAt(at time.Time, asset string, usd int64) {
 	if i, _ := resolve(asset); i.ISIN != "" {
 		t.Asset, t.Venue, t.Currency = i.ISIN, i.Venue, i.Currency
 	}
-	if err := f.apply(f.t.Context(), []Tick{t}, at, "", true); err != nil {
+	ticks := []Tick{t}
+	if t.Venue == "Live Coin Watch" {
+		k := t
+		k.Venue = krakenVenue
+		k.Observed = at
+		ticks = append(ticks, k)
+	}
+	if err := f.apply(f.t.Context(), ticks, at, "", true); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -74,7 +81,7 @@ func TestQuickBetAccounting(t *testing.T) {
 			f := gameFixture(t)
 			args := []string{"asset", "BTC", "side", tc.side, "stake", "50"}
 			entry := f.success("b", "A", "bet", args...)
-			again := f.success("b", "A", "bet", "asset", "Bitcoin", "stake", "50.00", "side", tc.side, "duration", "30s")
+			again := f.success("b", "A", "bet", "asset", "Bitcoin", "stake", "50.00", "side", tc.side, "duration", "1m")
 			if entry["new_player"] != true || entry["starting_cash_usd"] != "10000.00" || entry["id"] != again["id"] {
 				t.Fatal("duplicate stake")
 			}
@@ -86,8 +93,8 @@ func TestQuickBetAccounting(t *testing.T) {
 			// A gateway restart reloads the committed entry and stake.
 			f.Service = New(f.DB, "test")
 			f.Service.now = func() time.Time { return f.nowAt }
-			f.applyAt(start.Add(30*time.Second), "BTC", tc.exit)
-			f.applyAt(start.Add(30*time.Second), "BTC", tc.exit)
+			f.applyAt(start.Add(time.Minute), "BTC", tc.exit)
+			f.applyAt(start.Add(time.Minute), "BTC", tc.exit)
 			if v := f.success("p", "A", "portfolio"); v["available_usd"] != tc.cash {
 				t.Fatal(v)
 			}
@@ -104,17 +111,21 @@ func TestMissingQuickSampleAndBoundaries(t *testing.T) {
 		f.success("a", "A", "join")
 		f.success("b", "A", "bet", "asset", "BTC", "stake", "100", "side", "up")
 		start := monday.Truncate(slot).Add(slot)
+		// Previously accepted LCW rounds keep their original price source and schedule.
+		if _, err := f.DB.Exec("UPDATE paper_orders SET detail=json_remove(detail,'$.QuoteVenue')"); err != nil {
+			t.Fatal(err)
+		}
 		if !missEntry {
 			f.applyAt(start, "BTC", 100)
 		}
-		f.applyAt(start.Add(40*time.Second), "BTC", 150)
+		f.applyAt(start.Add(70*time.Second), "BTC", 150)
 		if v := f.success("p", "A", "portfolio"); v["available_usd"] != "10000.00" {
 			t.Fatal(v)
 		}
 	}
 	f := gameFixture(t)
 	f.success("a", "A", "join")
-	for _, a := range [][]string{{"stake", "1001", "side", "up", "asset", "BTC"}, {"stake", "50", "side", "up", "asset", "NOKIA"}, {"stake", "5", "side", "long", "asset", "BTC"}, {"stake", "0.001", "side", "up", "asset", "BTC"}, {"stake", "50", "side", "up", "asset", "BTC", "duration", "10s"}} {
+	for _, a := range [][]string{{"stake", "1001", "side", "up", "asset", "BTC"}, {"stake", "50", "side", "up", "asset", "NOKIA"}, {"stake", "5", "side", "long", "asset", "BTC"}, {"stake", "0.001", "side", "up", "asset", "BTC"}, {"stake", "50", "side", "up", "asset", "BTC", "duration", "10s"}, {"stake", "50", "side", "up", "asset", "BTC", "duration", "30s"}} {
 		if r := f.act("bad", "A", "bet", a...); r["status"] == "ok" {
 			t.Fatal(a)
 		}

@@ -64,7 +64,7 @@ For prebuilt packages, the installed units use binaries in `/usr/bin` and the wo
 | YouTube search, video and channel details, playlists and comments | Set `YOUTUBE_API_KEY` to a Google API key for the YouTube Data API v3. Public captions work without this key. [Google setup guide](https://developers.google.com/youtube/data/getting-started) |
 | Browser-backed page reads, screenshots and PDFs | Set `BROWSERBASE_API_KEY` with the key from your [Browserbase settings](https://www.browserbase.com/settings). |
 | Publishing and revising interactive pages, sharing playable Scrimshaw scores and publishing browser games | Ask Mathisen for the publishing features you want on your Botbin account. Set `BOTBIN_PAGE_KEY` to the key he issues and use a `BOTBIN_TOKEN` from the same account. [Botbin’s Lolo setup](https://botbin.net/how-to-use#lolo-publishing) |
-| Crypto prices and paper trading | Set `LIVECOINWATCH_API_KEY` in the gateway environment. Each independent gateway needs its own free API budget. Nordic stock prices come from Nasdaq’s public trade reports. [Live Coin Watch API](https://www.livecoinwatch.com/tools/api) |
+| Crypto prices and paper trading | Set `LIVECOINWATCH_API_KEY` in the gateway environment for crypto lookups and regular positions. Quick bets use Kraken’s public trade history. Each independent gateway needs its own free API budget. Nordic stock prices come from Nasdaq’s public trade reports. [Live Coin Watch API](https://www.livecoinwatch.com/tools/api) |
 | Suno songs | Run `lolo-suno` from a package install or `./bin/lolo-suno` from a source build and sign in to the Suno account you want Lolo to use. |
 | Browser game builds and sound effects | Sign in to the local Codex CLI for game builds. Add `ELEVENLABS_API_KEY` if you want generated sound effects. [ElevenLabs API key setup](https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key) |
 
@@ -161,19 +161,19 @@ Start with any game action in a channel. Your first trade, bet or game inquiry o
 | What you want to do | One way to ask |
 | --- | --- |
 | Join the game | “Lolo, count me in for trading this week.” |
-| Play a quick round | “Lolo, $100 play money says Bitcoin will be higher in 30 seconds.” |
+| Play a quick round | “Lolo, $100 play money says Bitcoin will be higher in one minute.” |
 | Open a position with an exit rule | “Lolo, short Nokia with $250 for two hours and a 3% stop loss.” |
 | Manage it later | “Lolo, change the stop on position #12 to 2%.” or “Lolo, close #12.” |
 | Check results | “Lolo, how much play money do I have available?” or “Who won last week?” or “Who are the richest players here overall?” |
 | Look something up | “Lolo, compare Bitcoin and Ether.” or “When did Nokia last trade, and at what price?” |
 
-**Quick rounds** are available on Bitcoin, Ether and Solana. Choose up or down and a stake up to $1,000. The default round lasts 30 seconds. One-minute and five-minute rounds are also available. All players share ten-second sampling boundaries. The next boundary after acceptance is the entry. A win returns twice the stake, a loss returns zero, and an unchanged price or missing boundary observation refunds the stake. Results appear in the originating channel.
+**Quick rounds** are available on Bitcoin, Ether and Solana for **one minute** (the minimum and default) or **five minutes**, with a stake up to $1,000. The next ten-second clock boundary after acceptance is the entry. Expiry is exactly the chosen duration later. For each boundary Lolo takes the first Kraken USD trade at or after that time, within the following minute. After a slow response or restart, Lolo can look up the same exchange trades. A win returns twice the stake, a loss returns zero, and a flat price returns the stake. If a boundary has no eligible trade or its history stays unavailable for 15 minutes, Lolo refunds the stake and explains why in the channel. [Kraken public trade history](https://support.kraken.com/articles/360029077772-python-code-to-retrieve-historical-time-and-sales-trading-history-)
 
 **Regular positions** are available on those three cryptocurrencies, Nokia and KONE B. A $200 long earns $20 on a 10% rise. A short earns the same on a 10% fall. Your maximum loss is your stake. Choose a duration or leave it open until you close it or its stop executes. A stop can be a percentage adverse move or an absolute price in the asset's quote currency. It executes at the first qualifying observed price, which can pass the stop level.
 
 **Stock prices** use Nasdaq Nordic public post-trade reports, delayed by about 15 minutes. A stock entry, exit or stop change uses a trade on the specified listing strictly after Lolo accepted the instruction. A timer begins at the fill and can expire while the exchange is closed, in which case settlement waits for the next eligible trade. Positions use the share's percentage change, so a euro-denominated quote still pays in play dollars. If the exchange archive rotates past a missing trading session, pending orders are refunded and open positions close at their last recorded mark. Stock history describes the available samples and their actual date range. [Nasdaq Nordic trade reports](https://tradereports.nasdaq.com/shares/trade-reports/post-trade)
 
-**Crypto prices** are gateway observations of Live Coin Watch's USD data. A quote can include market cap, rank, volume, and changes. Search also supports Nordic listings and cryptocurrency symbols beyond the five playable instruments. Open positions and stakes survive gateway restarts. [Live Coin Watch](https://www.livecoinwatch.com)
+**Crypto lookups and regular positions** use gateway observations of Live Coin Watch's USD data. A quote can include market cap, rank, volume, and changes. Search also supports Nordic listings and cryptocurrency symbols beyond the five playable instruments. Open positions and stakes survive gateway restarts. [Live Coin Watch](https://www.livecoinwatch.com)
 
 Your cash and open positions carry over from week to week in the same channel. The **all-time leaderboard** ranks players by total wealth, including the marked value of open positions. Each channel has its own accounts and standings.
 

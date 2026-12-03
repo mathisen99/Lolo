@@ -112,13 +112,18 @@ func (s *Service) finish(tx *sql.Tx, r *record, status string, payout int64, at 
 	if r.Entry > 0 && r.Exit > 0 && status != "trade_refunded" {
 		body += fmt.Sprintf(" · %s → %s %s", r.Entry, r.Exit, i.Currency)
 	}
-	if i.ISIN == "" {
+	if r.RefundReason != "" {
+		body += " · " + r.RefundReason
+	}
+	if r.QuoteVenue == krakenVenue {
+		body += " " + r.quickSource()
+	} else if i.ISIN == "" {
 		body += " " + CryptoSource
 	}
 	return s.notice(tx, r.room, r.person, r.Kind, body)
 }
 func (s *Service) tickOrder(tx *sql.Tx, r *record, t Tick) (bool, error) {
-	if !t.At.After(r.Accepted) || !t.At.After(r.MarkAt) {
+	if (r.QuoteVenue == krakenVenue) != (t.Venue == krakenVenue) || !t.At.After(r.Accepted) || !t.At.After(r.MarkAt) {
 		return false, nil
 	}
 	if r.Kind == "bet" {
@@ -252,7 +257,7 @@ func (s *Service) apply(ctx context.Context, ticks []Tick, now time.Time, file s
 		if finished {
 			continue
 		}
-		if clock && r.Kind == "bet" {
+		if clock && r.Kind == "bet" && r.QuoteVenue != krakenVenue {
 			target := r.Due
 			if r.Opened.IsZero() {
 				target = target.Add(-r.Duration)
@@ -285,6 +290,9 @@ func (s *Service) openAssets(ctx context.Context) (map[string]bool, time.Time, e
 	codes := map[string]bool{}
 	var from time.Time
 	for _, r := range rows {
+		if r.QuoteVenue == krakenVenue {
+			continue
+		}
 		i, _ := resolve(r.Asset)
 		if i.ISIN == "" {
 			codes[i.Code] = true
@@ -395,7 +403,22 @@ func (s *Service) rollover(ctx context.Context, now time.Time) error {
 }
 func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Add(1)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for ctx.Err() == nil {
+			if err := s.quickStep(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("Could not settle exchange-priced quick round")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	go func() {
 		defer wg.Done()
 		ticker := time.NewTicker(time.Minute)

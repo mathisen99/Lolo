@@ -61,7 +61,9 @@ func (s *Service) personal(tx *sql.Tx, op, room, p string, w int64) (v1.ToolResu
 			if o.Entry > 0 {
 				i, _ := resolve(o.Asset)
 				source := CryptoSource
-				if i.ISIN != "" {
+				if o.QuoteVenue == krakenVenue {
+					source = o.quickSource()
+				} else if i.ISIN != "" {
 					source = StockSource
 				}
 				if !slices.Contains(sources, source) {
@@ -114,6 +116,16 @@ func positionView(o Order, active bool) map[string]any {
 	i, _ := resolve(o.Asset)
 	v := map[string]any{"id": o.ID, "asset": o.Asset, "side": o.Side, "kind": o.Kind, "status": o.Status,
 		"stake_usd": dollars(o.Stake), "accepted_at": o.Accepted, "quote_currency": i.Currency}
+	if o.QuoteVenue == krakenVenue {
+		v["price_source"] = o.quickSource()
+		if !o.EntryObserved.IsZero() {
+			v["entry_trade_at"] = o.EntryObserved
+			v["last_trade_at"] = o.MarkObserved
+		}
+	}
+	if o.RefundReason != "" {
+		v["refund_reason"] = o.RefundReason
+	}
 	if active {
 		v["value_usd"] = dollars(cashValue(o))
 	} else {

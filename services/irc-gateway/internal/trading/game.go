@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math/big"
 	"regexp"
 	"slices"
@@ -28,6 +29,7 @@ type Stop struct {
 	After   time.Time
 }
 type Order struct {
+	QuoteVenue, RefundReason                  string `json:",omitempty"`
 	CloseRequest, StopRequest                 string `json:",omitempty"`
 	ID                                        int64
 	Asset, Side, Kind                         string
@@ -104,9 +106,9 @@ func reject(code string) v1.ToolResult { return v1.ToolResult{Status: code} }
 func rules(crypto bool) any {
 	return map[string]any{
 		"currency": "fictional USD", "starting_cash": startingCash / 100,
-		"week": "Monday midnight Europe/Mariehamn", "assets": instruments[:5], "crypto_configured": crypto,
-		"quick_seconds": []int{30, 60, 300}, "quick_stake_max": 1000,
-		"quick_payout":        "win returns twice the stake, loss returns zero, unchanged or missed sample refunds stake",
+		"week": "Monday midnight Europe/Mariehamn", "assets": instruments[:5], "crypto_configured": crypto, "quick_configured": true, "quick_price_source": KrakenSource, "quick_default_seconds": 60,
+		"quick_seconds": []int{60, 300}, "quick_stake_max": 1000,
+		"quick_payout":        "win returns twice the stake, loss returns zero, an unchanged price returns the stake. Each boundary uses the first Kraken USD trade within the following minute. Delayed exchange data is retried.",
 		"stock_delay_minutes": 15,
 		"regular":             "1x percentage return on stake, maximum loss is stake. Positions carry across weeks until a stop, manual exit, timer or liquidation.",
 		"weekly_score":        "change in marked equity from the start of the week; top gain wins",
@@ -136,7 +138,16 @@ func (s *Service) Trade(ctx context.Context, room, person, nick, request string,
 	key := receiptKey(a)
 	if !read {
 		var cached []byte
-		err = tx.QueryRow("SELECT result FROM paper_receipts WHERE network=? AND room=? AND person=? AND request=? AND args=?", s.DB.Network, room, person, request, key).Scan(&cached)
+		lookup := func(k string) error {
+			return tx.QueryRow("SELECT result FROM paper_receipts WHERE network=? AND room=? AND person=? AND request=? AND args=?", s.DB.Network, room, person, request, k).Scan(&cached)
+		}
+		err = lookup(key)
+		if errors.Is(err, sql.ErrNoRows) && op == "bet" && a["duration"] == "" {
+			// A gateway retry after an upgrade can refer to an old 30-second default.
+			old := maps.Clone(a)
+			old["duration"] = "30s"
+			err = lookup(receiptKey(old))
+		}
 		if err == nil {
 			var r v1.ToolResult
 			err = json.Unmarshal(cached, &r)
@@ -257,7 +268,7 @@ func receiptKey(args map[string]string) string {
 		}
 	}
 	if key["action"] == "bet" && key["duration"] == "" {
-		key["duration"] = "30s"
+		key["duration"] = "1m"
 	}
 	if d, err := time.ParseDuration(key["duration"]); err == nil {
 		key["duration"] = d.String()
@@ -314,7 +325,7 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 		if !ok || !i.Playable {
 			return reject("game_asset_unplayable"), nil
 		}
-		if i.ISIN == "" && s.key == "" {
+		if op == "open" && i.ISIN == "" && s.key == "" {
 			return reject("crypto_unconfigured"), nil
 		}
 		o := Order{Accepted: now.UTC(), Asset: i.Code, Kind: op, Side: a["side"], Stake: stake, Status: "pending"}
@@ -330,11 +341,12 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 				return bad(), nil
 			}
 			if o.Duration == 0 {
-				o.Duration = 30 * time.Second
+				o.Duration = time.Minute
 			}
-			if !slices.Contains([]time.Duration{30 * time.Second, time.Minute, 5 * time.Minute}, o.Duration) {
-				return bad(), nil
+			if !slices.Contains([]time.Duration{time.Minute, 5 * time.Minute}, o.Duration) {
+				return v1.ToolResult{Status: "invalid_arguments", Data: map[string]any{"supported_quick_seconds": []int{60, 300}, "minimum_seconds": 60}}, nil
 			}
+			o.QuoteVenue = krakenVenue
 			o.Due = now.UTC().Truncate(slot).Add(slot + o.Duration)
 		} else {
 			if o.Side != "long" && o.Side != "short" {
@@ -374,6 +386,7 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 			receipt["holding_duration"] = o.Duration.String()
 		}
 		if !o.Due.IsZero() {
+			receipt["price_source"] = o.quickSource()
 			receipt["quick_entry"] = o.Due.Add(-o.Duration)
 			receipt["quick_expiry"] = o.Due
 		}

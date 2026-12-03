@@ -114,6 +114,7 @@ type Service struct {
 	directoryURL             string
 	DB                       *state.Store
 	key, cryptoURL, stockURL string
+	krakenURL                string
 	http                     *http.Client
 	now                      func() time.Time
 
@@ -129,7 +130,7 @@ func New(db *state.Store, key string) *Service {
 	transport.Protocols.SetHTTP1(true)
 	transport.TLSClientConfig = &tls.Config{NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12}
 	redirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Service{DB: db, key: key, directoryURL: "https://api.nasdaq.com/api/nordic/screener/shares", cryptoURL: "https://api.livecoinwatch.com", stockURL: "https://tradereports.nasdaq.com",
+	return &Service{DB: db, key: key, krakenURL: "https://api.kraken.com/0/public/Trades", directoryURL: "https://api.nasdaq.com/api/nordic/screener/shares", cryptoURL: "https://api.livecoinwatch.com", stockURL: "https://tradereports.nasdaq.com",
 		http:      &http.Client{Transport: http.DefaultTransport, Timeout: 12 * time.Second, CheckRedirect: redirect},
 		stockHTTP: &http.Client{Transport: transport, Timeout: 12 * time.Second, CheckRedirect: redirect}, now: time.Now}
 }

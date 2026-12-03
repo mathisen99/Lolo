@@ -43,6 +43,9 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 		{"Lolo, what tools did you use for that position?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, "recorded_tool_starts"},
 		{"Lolo, who is the richest player overall in this room?", game, map[string]string{"action": "standings", "week": "all_time"}, "equity_usd"},
 		{"Lolo, what do I have available now?", game, map[string]string{"action": "portfolio"}, "9750.00"},
+		{"Lolo, 100 play dollars on Bitcoin going up.", game, map[string]string{"action": "bet", "asset": "Bitcoin", "side": "up", "stake": "100"}, trading.KrakenSource},
+		{"Lolo, make that a separate 30-second Ether bet for $200 down.", game, map[string]string{"action": "bet", "asset": "ETH", "side": "down", "duration": "30s", "stake": "200"}, "minimum_seconds"},
+		{"Lolo, 200 on Ether slipping over five minutes.", game, map[string]string{"action": "bet", "asset": "ETH", "side": "down", "duration": "5m", "stake": "200"}, "5m0s"},
 	}
 	var step, round atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
