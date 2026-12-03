@@ -164,18 +164,20 @@ Start with any game action in a channel. Your first trade, bet or game inquiry o
 | Play a quick round | “Lolo, $100 play money says Bitcoin will be higher in 30 seconds.” |
 | Open a position with an exit rule | “Lolo, short Nokia with $250 for two hours and a 3% stop loss.” |
 | Manage it later | “Lolo, change the stop on position #12 to 2%.” or “Lolo, close #12.” |
-| Check results | “Lolo, how much play money do I have available?” or “Who won last week?” |
+| Check results | “Lolo, how much play money do I have available?” or “Who won last week?” or “Who are the richest players here overall?” |
 | Look something up | “Lolo, compare Bitcoin and Ether.” or “When did Nokia last trade, and at what price?” |
 
 **Quick rounds** are available on Bitcoin, Ether and Solana. Choose up or down and a stake up to $1,000. The default round lasts 30 seconds. One-minute and five-minute rounds are also available. All players share ten-second sampling boundaries. The next boundary after acceptance is the entry. A win returns twice the stake, a loss returns zero, and an unchanged price or missing boundary observation refunds the stake. Results appear in the originating channel.
 
-**Regular positions** are available on those three cryptocurrencies, Nokia and KONE B. A $200 long earns $20 on a 10% rise. A short earns the same on a 10% fall. Your maximum loss is your stake. Choose a duration or leave it open until you close it or the week ends. A stop can be a percentage adverse move or an absolute price in the asset's quote currency. It executes at the first qualifying observed price, which can pass the stop level.
+**Regular positions** are available on those three cryptocurrencies, Nokia and KONE B. A $200 long earns $20 on a 10% rise. A short earns the same on a 10% fall. Your maximum loss is your stake. Choose a duration or leave it open until you close it or its stop executes. A stop can be a percentage adverse move or an absolute price in the asset's quote currency. It executes at the first qualifying observed price, which can pass the stop level.
 
 **Stock prices** use Nasdaq Nordic public post-trade reports, delayed by about 15 minutes. A stock entry, exit or stop change uses a trade on the specified listing strictly after Lolo accepted the instruction. A timer begins at the fill and can expire while the exchange is closed, in which case settlement waits for the next eligible trade. Positions use the share's percentage change, so a euro-denominated quote still pays in play dollars. If the exchange archive rotates past a missing trading session, pending orders are refunded and open positions close at their last recorded mark. Stock history describes the available samples and their actual date range. [Nasdaq Nordic trade reports](https://tradereports.nasdaq.com/shares/trade-reports/post-trade)
 
 **Crypto prices** are gateway observations of Live Coin Watch's USD data. A quote can include market cap, rank, volume, and changes. Search also supports Nordic listings and cryptocurrency symbols beyond the five playable instruments. Open positions and stakes survive gateway restarts. [Live Coin Watch](https://www.livecoinwatch.com)
 
-The league closes every Monday at midnight in Europe/Mariehamn. Each room ranks players by play cash plus the marked value of unsettled positions. The highest equity wins and tied leaders share the crown. Each new week has a fresh $10,000 bankroll. A player with zero cash and no unsettled positions can start an unranked practice bankroll for the rest of the week.
+Your cash and open positions carry over from week to week in the same channel. The **all-time leaderboard** ranks players by total wealth, including the marked value of open positions. Each channel has its own accounts and standings.
+
+The **weekly crown** goes to the player with the largest gain in play dollars during the week. Lolo compares the current marked portfolio with its value at the start of the week, or $10,000 for a first-time player. Players qualify by placing or carrying a position. Tied leaders share the crown. Each Monday at midnight in Europe/Mariehamn the final scores are recorded using the latest available marks. An account with exactly zero cash and no open positions receives $10,000 for the new week. The refill counts as opening capital and earns no points.
 
 ## Reminders
 

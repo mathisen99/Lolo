@@ -26,7 +26,7 @@ What you can ask for depends on which services are connected and what your IRC r
 - [**Chat**](docs/operator-guide.md#conversation-and-memory). Ask what you missed, count mentions of a topic or have Lolo answer someone else’s question. It remembers your reply preferences. It can check the roster, topic, WHOIS, bot owner or time in another city.
 - [**Reminders and notes**](docs/operator-guide.md#reminders). Remind yourself or a friend at a set time, on a schedule or on their next join. Move or cancel a reminder, keep personal notes or share bookmarks the channel can look up later.
 - [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Admins can follow topics or public accounts on X and Bluesky. In Rizon’s `#robots`, Lolo can follow stylometer’s market reports with one line of ticker names, percentage moves and counts.
-- **Market prices and paper trading.** Builds from the current `main` branch let you ask for a quote, go long or short with a stop loss, or play a 30-second crypto round. Your first game action opens a $10,000 account for that channel. [Rules and playable assets](docs/operator-guide.md#paper-trading-and-market-prices)
+- **Market prices and paper trading.** Builds from the current `main` branch let you ask for a quote, go long or short with a stop loss, or play a 30-second crypto round. Your first game action opens a persistent $10,000 account for that channel. Weekly standings rank gains and all-time standings rank total wealth. [Rules and playable assets](docs/operator-guide.md#paper-trading-and-market-prices)
 
 ### Looking things up
 
@@ -147,7 +147,7 @@ Paths beginning with `cmd/` or `internal/` are relative to `services/irc-gateway
 | `internal/numerics` | All numeric replies from 000 to 999, with known aliases and Libera’s Solanum definitions. [Catalog sources](services/irc-gateway/internal/numerics/README.md) |
 | `internal/irc/tool_*.go` and `internal/actions` | Model-selected gateway tools, role checks and authorized IRC actions. |
 | `internal/market` and `internal/irc/market.go` | Stylometer bulletin parsing, decimal comparisons and delivery in Rizon `#robots`. |
-| `internal/trading` | Public stock and crypto prices, paper positions, timed settlement and weekly channel standings. |
+| `internal/trading` | Public stock and crypto prices, paper positions, timed settlement, weekly gains and all-time channel standings. |
 | `internal/newsindex` and worker `internal/features/newsembed` | Budgeted public feed indexing, scoped retrieval and provider embeddings. |
 | `internal/state` | SQLite schema, access transactions, journal and retention. |
 | `internal/billing`, `internal/feedwatch`, `internal/hostops` | Gateway accounting, feed polling and host operations. |

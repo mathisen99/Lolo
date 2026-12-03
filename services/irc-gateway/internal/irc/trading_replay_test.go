@@ -41,6 +41,7 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 		{"Lolo, how much did Nokia last trade for in Helsinki?", market, map[string]string{"action": "quote", "assets": "Nokia"}, "exchange_time"},
 		{"Lolo, put 250 of my play dollars on Nokia going down for two hours. Get me out if it rises 3%.", game, map[string]string{"action": "open", "asset": "Nokia", "stake": "250", "side": "short", "duration": "2h", "stop": "3%"}, "9750.00"},
 		{"Lolo, what tools did you use for that position?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, "recorded_tool_starts"},
+		{"Lolo, who is the richest player overall in this room?", game, map[string]string{"action": "standings", "week": "all_time"}, "equity_usd"},
 		{"Lolo, what do I have available now?", game, map[string]string{"action": "portfolio"}, "9750.00"},
 	}
 	var step, round atomic.Int32

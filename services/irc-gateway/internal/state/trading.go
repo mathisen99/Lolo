@@ -9,10 +9,16 @@ const tradingSchema = `
 CREATE TABLE IF NOT EXISTS paper_members(network TEXT, room TEXT, person TEXT, nick TEXT NOT NULL, PRIMARY KEY(network,room,person));
 CREATE TABLE IF NOT EXISTS paper_accounts(id INTEGER PRIMARY KEY, network TEXT NOT NULL, room TEXT NOT NULL, person TEXT NOT NULL, nick TEXT NOT NULL, week INTEGER NOT NULL, cash INTEGER NOT NULL CHECK(typeof(cash)='integer' AND cash>=0), practice INTEGER NOT NULL DEFAULT 0, UNIQUE(network,room,person,week));
 CREATE TABLE IF NOT EXISTS paper_orders(id INTEGER PRIMARY KEY, account INTEGER NOT NULL REFERENCES paper_accounts(id), origin TEXT NOT NULL, asset TEXT NOT NULL, active INTEGER NOT NULL, detail TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS paper_account_orders ON paper_orders(account,active);
 CREATE INDEX IF NOT EXISTS paper_active ON paper_orders(active,asset,account);
 CREATE TABLE IF NOT EXISTS paper_receipts(network TEXT,room TEXT,person TEXT,request TEXT,args TEXT,result TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(network,room,person,request,args));
 CREATE TABLE IF NOT EXISTS paper_notices(id INTEGER PRIMARY KEY,network TEXT,room TEXT,person TEXT NOT NULL,operation TEXT NOT NULL,body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS paper_weeks(network TEXT,room TEXT,week INTEGER,finished INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(network,room,week));
+CREATE TABLE IF NOT EXISTS paper_scores(account INTEGER NOT NULL REFERENCES paper_accounts(id), week INTEGER NOT NULL, nick TEXT NOT NULL, opening INTEGER NOT NULL, closing INTEGER, eligible INTEGER NOT NULL, PRIMARY KEY(account,week));
+CREATE INDEX IF NOT EXISTS paper_account_weeks ON paper_accounts(network,week,room);
+CREATE INDEX IF NOT EXISTS paper_unfinished_weeks ON paper_weeks(network,week) WHERE finished=0;
+INSERT OR IGNORE INTO paper_scores(account,week,nick,opening,closing,eligible)
+ SELECT a.id,a.week,a.nick,1000000,a.cash,a.practice=0 FROM paper_accounts a JOIN paper_weeks w USING(network,room,week) WHERE w.finished=1;
 CREATE TABLE IF NOT EXISTS paper_prices(asset TEXT, at INTEGER, price INTEGER NOT NULL, venue TEXT NOT NULL, currency TEXT NOT NULL, PRIMARY KEY(asset,venue,currency,at));
 CREATE INDEX IF NOT EXISTS paper_price_time ON paper_prices(at);
 CREATE TABLE IF NOT EXISTS paper_reports(network TEXT,file TEXT,PRIMARY KEY(network,file));

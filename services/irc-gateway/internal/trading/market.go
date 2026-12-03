@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -373,4 +372,9 @@ func (s *Service) history(ctx context.Context, i Instrument, d time.Duration) v1
 	}
 	return v1.ToolResult{Status: "ok", Count: count, SourceURLs: []string{src}, Data: map[string]any{"instrument": i, "source": src, "observations": count, "coverage": "available observations only", "from": first.At, "through": last.At, "first": first.Price, "last": last.Price, "low": low, "high": high}}
 }
-func dollars(c int64) string { return strconv.FormatInt(c/100, 10) + "." + fmt.Sprintf("%02d", c%100) }
+func dollars(c int64) string {
+	if c < 0 {
+		return fmt.Sprintf("-%d.%02d", -(c / 100), -(c % 100))
+	}
+	return fmt.Sprintf("%d.%02d", c/100, c%100)
+}

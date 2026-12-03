@@ -118,8 +118,7 @@ func (s *Service) finish(tx *sql.Tx, r *record, status string, payout int64, at 
 	return s.notice(tx, r.room, r.person, r.Kind, body)
 }
 func (s *Service) tickOrder(tx *sql.Tx, r *record, t Tick) (bool, error) {
-	cutoff := time.Unix(r.week, 0).In(leagueZone).AddDate(0, 0, 7)
-	if !t.At.After(r.Accepted) || !t.At.After(r.MarkAt) || t.At.After(cutoff) || t.At.Equal(cutoff) && r.Opened.IsZero() {
+	if !t.At.After(r.Accepted) || !t.At.After(r.MarkAt) {
 		return false, nil
 	}
 	if r.Kind == "bet" {
@@ -210,6 +209,9 @@ func (s *Service) apply(ctx context.Context, ticks []Tick, now time.Time, file s
 		return e
 	}
 	defer tx.Rollback()
+	if e = s.advanceWeeks(tx, weekStart(now)); e != nil {
+		return e
+	}
 	if file != "" {
 		r, e := tx.Exec("INSERT OR IGNORE INTO paper_reports VALUES(?,?)", s.DB.Network, file)
 		if e != nil {
@@ -386,69 +388,8 @@ func (s *Service) rollover(ctx context.Context, now time.Time) error {
 		return e
 	}
 	defer tx.Rollback()
-	start := weekStart(now)
-	rows, e := tx.Query("SELECT room,week FROM paper_weeks WHERE network=? AND finished=0 AND week<? ORDER BY week", s.DB.Network, start.Unix())
-	if e != nil {
+	if e = s.advanceWeeks(tx, weekStart(now)); e != nil {
 		return e
-	}
-	type season struct {
-		room string
-		week int64
-	}
-	var due []season
-	for rows.Next() {
-		var d season
-		if e = rows.Scan(&d.room, &d.week); e != nil {
-			rows.Close()
-			return e
-		}
-		due = append(due, d)
-	}
-	rows.Close()
-	if e = rows.Err(); e != nil || len(due) == 0 {
-		return e
-	}
-	orders, e := s.active(tx)
-	if e != nil {
-		return e
-	}
-	for i := range orders {
-		r := &orders[i]
-		if r.week >= start.Unix() {
-			continue
-		}
-		status := "trade_week_closed"
-		if r.Opened.IsZero() || r.Kind == "bet" {
-			status = "trade_refunded"
-		}
-		if e = s.finish(tx, r, status, cashValue(r.Order), time.Unix(r.week, 0).In(leagueZone).AddDate(0, 0, 7)); e != nil {
-			return e
-		}
-	}
-	for _, d := range due {
-		board, e := s.board(tx, d.room, d.week)
-		if e != nil {
-			return e
-		}
-		var names []string
-		for _, p := range board {
-			if p.Rank != 1 {
-				break
-			}
-			names = append(names, p.Nick)
-		}
-		if len(names) > 0 {
-			for len(names) > 0 {
-				size := min(4, len(names))
-				if e = s.notice(tx, d.room, "", "standings", fmt.Sprintf("Weekly trading crown · %s · $%s", strings.Join(names[:size], ", "), board[0].Equity)); e != nil {
-					return e
-				}
-				names = names[size:]
-			}
-		}
-		if _, e = tx.Exec("UPDATE paper_weeks SET finished=1 WHERE network=? AND room=? AND week=?", s.DB.Network, d.room, d.week); e != nil {
-			return e
-		}
 	}
 	return tx.Commit()
 }

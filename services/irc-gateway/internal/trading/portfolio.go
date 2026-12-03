@@ -1,63 +1,14 @@
 package trading
 
 import (
-	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 
 	v1 "lolo.local/contracts/v1"
 )
 
-type Standing struct {
-	Nick   string
-	Equity string `json:"equity_usd"`
-	Rank   int
-	cents  int64
-	person string
-}
-
-func (s *Service) board(tx *sql.Tx, room string, week int64) ([]Standing, error) {
-	rows, e := tx.Query(`SELECT a.person,a.nick,a.cash,o.detail FROM paper_accounts a LEFT JOIN paper_orders o ON o.account=a.id AND o.active WHERE a.network=? AND a.room=? AND a.week=? AND a.practice=0 ORDER BY a.id,o.id`, s.DB.Network, room, week)
-	if e != nil {
-		return nil, e
-	}
-	defer rows.Close()
-	var list []Standing
-	for rows.Next() {
-		var p, n string
-		var cash int64
-		var raw []byte
-		if e = rows.Scan(&p, &n, &cash, &raw); e != nil {
-			return nil, e
-		}
-		if len(list) == 0 || list[len(list)-1].person != p {
-			list = append(list, Standing{Nick: n, person: p, cents: cash})
-		}
-		if len(raw) > 0 {
-			var o Order
-			if e = json.Unmarshal(raw, &o); e != nil {
-				return nil, e
-			}
-			list[len(list)-1].cents += cashValue(o)
-		}
-	}
-	if e = rows.Err(); e != nil {
-		return nil, e
-	}
-	slices.SortStableFunc(list, func(a, b Standing) int { return cmp.Compare(b.cents, a.cents) })
-	for n := range list {
-		v := &list[n]
-		v.Rank = n + 1
-		if n > 0 && list[n-1].cents == v.cents {
-			v.Rank = list[n-1].Rank
-		}
-		v.Equity = dollars(v.cents)
-	}
-	return list, nil
-}
 func (s *Service) personal(tx *sql.Tx, op, room, p string, w int64) (v1.ToolResult, error) {
 	var acct, cash int64
 	var practice bool
@@ -77,10 +28,13 @@ func (s *Service) personal(tx *sql.Tx, op, room, p string, w int64) (v1.ToolResu
 	}
 	active := op == "portfolio"
 	query := "SELECT id,detail FROM paper_orders WHERE account=? AND active=? ORDER BY id DESC"
+
+	args := []any{acct, active}
 	if !active {
-		query += " LIMIT 20"
+		query = "SELECT o.id,o.detail FROM paper_orders o JOIN paper_accounts a ON a.id=o.account WHERE a.network=? AND a.room=? AND a.person=? AND o.active=0 ORDER BY o.id DESC LIMIT 20"
+		args = []any{s.DB.Network, room, p}
 	}
-	rows, e := tx.Query(query, acct, active)
+	rows, e := tx.Query(query, args...)
 	if e != nil {
 		return v1.ToolResult{}, e
 	}
@@ -129,14 +83,28 @@ func (s *Service) personal(tx *sql.Tx, op, room, p string, w int64) (v1.ToolResu
 		r.SourceURLs = sources
 		return r, nil
 	}
-	board, e := s.board(tx, room, w)
-	rank := 0
-	for _, v := range board {
-		if v.person == p {
-			rank = v.Rank
-		}
+	var opening, priorGains int64
+	e = tx.QueryRow("SELECT coalesce((SELECT opening FROM paper_scores WHERE account=? AND week=?),?),coalesce((SELECT sum(closing-opening) FROM paper_scores WHERE account IN (SELECT id FROM paper_accounts WHERE network=? AND room=? AND person=?) AND closing IS NOT NULL AND eligible=1),0)", acct, w, startingCash, s.DB.Network, room, p).Scan(&opening, &priorGains)
+	if e != nil {
+		return v1.ToolResult{}, e
 	}
-	r := result(map[string]any{"available_usd": dollars(cash), "equity_usd": dollars(equity), "profit_loss_usd": fmt.Sprintf("%.2f", float64(equity-startingCash)/100), "positions": positions, "total_positions": total, "room_rank": rank, "practice": practice})
+	board, e := s.board(tx, room, w, false)
+	if e != nil {
+		return v1.ToolResult{}, e
+	}
+	wealth, e := s.board(tx, room, w, true)
+	if e != nil {
+		return v1.ToolResult{}, e
+	}
+	playerRank := func(rows []Standing) int {
+		for _, v := range rows {
+			if v.person == p {
+				return v.Rank
+			}
+		}
+		return 0
+	}
+	r := result(map[string]any{"available_usd": dollars(cash), "equity_usd": dollars(equity), "weekly_gain_usd": dollars(equity - opening), "profit_loss_usd": dollars(priorGains + equity - opening), "positions": positions, "total_positions": total, "room_rank": playerRank(board), "all_time_rank": playerRank(wealth), "practice": practice})
 	r.SourceURLs = sources
 	return r, e
 }

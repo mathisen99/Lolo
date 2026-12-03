@@ -108,8 +108,10 @@ func rules(crypto bool) any {
 		"quick_seconds": []int{30, 60, 300}, "quick_stake_max": 1000,
 		"quick_payout":        "win returns twice the stake, loss returns zero, unchanged or missed sample refunds stake",
 		"stock_delay_minutes": 15,
-		"regular":             "1x percentage return on stake, maximum loss is stake. Closes at stop, manual exit, timer, or week end.",
-		"practice":            "available after exhausting cash with no unsettled trades",
+		"regular":             "1x percentage return on stake, maximum loss is stake. Positions carry across weeks until a stop, manual exit, timer or liquidation.",
+		"weekly_score":        "change in marked equity from the start of the week; top gain wins",
+		"all_time":            "current cash plus the marked value of open positions in this channel",
+		"refill":              "At Monday reset, zero cash and no open positions restores $10,000. Refills do not count as gains.",
 	}
 }
 func (s *Service) Trade(ctx context.Context, room, person, nick, request string, a map[string]string, now time.Time, canEnroll bool) (v1.ToolResult, error) {
@@ -119,10 +121,17 @@ func (s *Service) Trade(ctx context.Context, room, person, nick, request string,
 	}
 	defer tx.Rollback()
 	week := weekStart(now)
+	if err = s.advanceWeeks(tx, week); err != nil {
+		return v1.ToolResult{}, err
+	}
 	op := a["action"]
 	read := toolspec.TradingGame.AllowsInspection(op)
 	if read && !canEnroll {
-		return s.inspect(tx, room, person, week, a)
+		r, e := s.inspect(tx, room, person, week, a)
+		if e != nil {
+			return r, e
+		}
+		return r, tx.Commit()
 	}
 	key := receiptKey(a)
 	if !read {
@@ -162,6 +171,10 @@ func (s *Service) Trade(ctx context.Context, room, person, nick, request string,
 		return v1.ToolResult{}, err
 	}
 	if _, err = tx.Exec("INSERT OR IGNORE INTO paper_accounts(network,room,person,nick,week,cash) VALUES(?,?,?,?,?,?)", s.DB.Network, room, person, nick, week.Unix(), startingCash); err != nil {
+		return v1.ToolResult{}, err
+	}
+	if _, err = tx.Exec(`INSERT OR IGNORE INTO paper_scores(account,week,nick,opening,eligible)
+		SELECT id,week,nick,?,EXISTS(SELECT 1 FROM paper_orders WHERE account=paper_accounts.id) FROM paper_accounts WHERE network=? AND room=? AND person=? AND week=?`, startingCash, s.DB.Network, room, person, week.Unix()); err != nil {
 		return v1.ToolResult{}, err
 	}
 	var r v1.ToolResult
@@ -211,12 +224,13 @@ func (s *Service) inspect(tx *sql.Tx, room, person string, week time.Time, a map
 		}
 		switch a["week"] {
 		case "previous":
-			week = week.AddDate(0, 0, -7)
-		case "", "current":
+			board, err := s.previousBoard(tx, room, week.AddDate(0, 0, -7).Unix())
+			return result(board[:min(50, len(board))]), err
+		case "", "current", "all_time":
 		default:
 			return bad(), nil
 		}
-		board, err := s.board(tx, room, week.Unix())
+		board, err := s.board(tx, room, week.Unix(), a["week"] == "all_time")
 		return result(board[:min(50, len(board))]), err
 	case "portfolio", "history":
 		if validArgs(a) {
@@ -284,8 +298,7 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 		if cash != 0 || active {
 			return reject("game_bankroll_remaining"), nil
 		}
-		_, e = tx.Exec("UPDATE paper_accounts SET practice=1,cash=? WHERE id=?", startingCash, acct)
-		return result(map[string]any{"practice": true, "cash_usd": "10000.00"}), e
+		return v1.ToolResult{Status: "game_refill_pending", Data: map[string]any{"refill_at": week.AddDate(0, 0, 7), "refill_usd": dollars(startingCash)}}, nil
 	case "open", "bet":
 		if !validArgs(a, "asset", "stake", "side", "stop", "duration") || !moneyPattern.MatchString(a["stake"]) {
 			return bad(), nil
@@ -323,9 +336,6 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 				return bad(), nil
 			}
 			o.Due = now.UTC().Truncate(slot).Add(slot + o.Duration)
-			if !o.Due.Before(week.AddDate(0, 0, 7)) {
-				return reject("game_week_ending"), nil
-			}
 		} else {
 			if o.Side != "long" && o.Side != "short" {
 				return bad(), nil
@@ -348,6 +358,9 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 			return v1.ToolResult{}, e
 		}
 		if _, e = tx.Exec("UPDATE paper_accounts SET cash=cash-? WHERE id=?", stake, acct); e != nil {
+			return v1.ToolResult{}, e
+		}
+		if _, e = tx.Exec("UPDATE paper_scores SET eligible=1 WHERE account=? AND week=?", acct, week.Unix()); e != nil {
 			return v1.ToolResult{}, e
 		}
 		receipt := map[string]any{

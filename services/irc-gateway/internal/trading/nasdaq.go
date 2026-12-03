@@ -243,6 +243,9 @@ func (s *Service) closeStockGap(ctx context.Context, earliest, cursor time.Time)
 		return err
 	}
 	defer tx.Rollback()
+	if err = s.advanceWeeks(tx, weekStart(s.now())); err != nil {
+		return err
+	}
 	orders, err := s.active(tx)
 	if err != nil {
 		return err

@@ -61,6 +61,7 @@ game_insufficient_cash
 game_join_required
 game_position_unavailable
 game_queue_full
+game_refill_pending
 game_task_not_found
 game_week_ending
 gateway_result_unavailable

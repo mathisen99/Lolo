@@ -174,7 +174,7 @@ func TestWeeklyLeagueAndIdentity(t *testing.T) {
 		t.Fatal(e)
 	}
 	f.nowAt = monday.AddDate(0, 0, 7)
-	if v := f.success("v2", "A", "portfolio"); v["available_usd"] != "10000.00" {
+	if v := f.success("v2", "A", "portfolio"); v["available_usd"] != "10050.00" || v["weekly_gain_usd"] != "0.00" {
 		t.Fatal(v)
 	}
 	b := f.act("rank", "A", "standings", "week", "previous")["data"].([]any)
@@ -210,10 +210,17 @@ func TestConcurrentReservationsAndBankruptcy(t *testing.T) {
 	}
 	f.applyAt(monday.Add(slot), "BTC", 100)
 	f.applyAt(monday.Add(2*slot), "BTC", 210)
-	f.success("practice", "A", "practice")
-	if v := f.success("p", "A", "portfolio"); v["practice"] != true || v["available_usd"] != "10000.00" || v["room_rank"] != float64(0) {
+	if r := f.act("practice", "A", "practice"); r["status"] != "game_refill_pending" {
+		t.Fatal(r)
+	}
+	if v := f.success("before", "A", "portfolio"); v["available_usd"] != "0.00" {
 		t.Fatal(v)
 	}
+	f.nowAt = monday.AddDate(0, 0, 7)
+	if v := f.success("after", "A", "portfolio"); v["available_usd"] != "10000.00" || v["weekly_gain_usd"] != "0.00" || v["profit_loss_usd"] != "-10000.00" {
+		t.Fatal(v)
+	}
+
 }
 
 func TestFirstGameActionAndReadOnlyInspection(t *testing.T) {
@@ -242,5 +249,64 @@ func TestFirstGameActionAndReadOnlyInspection(t *testing.T) {
 	}
 	if r := f.success("valid", "B", "bet", "asset", "BTC", "side", "up", "stake", "100"); r["new_player"] != true || r["available_usd"] != "9900.00" {
 		t.Fatal(r)
+	}
+}
+
+func TestContinuousPortfolioAndWeeklyGain(t *testing.T) {
+	f := gameFixture(t)
+	f.success("open", "Holder", "open", "asset", "BTC", "side", "long", "stake", "10000")
+	f.applyAt(monday.Add(slot), "BTC", 100)
+	f.applyAt(monday.Add(2*slot), "BTC", 200)
+	f.success("open", "Other", "open", "asset", "SOL", "side", "long", "stake", "500")
+	f.applyAt(monday.Add(3*slot), "SOL", 100)
+	next := weekStart(monday).AddDate(0, 0, 7)
+	f.nowAt = next.Add(-5 * time.Second)
+	f.success("across", "Quick", "bet", "asset", "ETH", "side", "up", "stake", "100", "duration", "1m")
+	// First price arrives on Monday before the periodic weekly job has run.
+	f.applyAt(next, "ETH", 100)
+	f.applyAt(next.Add(time.Minute), "ETH", 105)
+	f.applyAt(next.Add(2*time.Minute), "BTC", 199)
+	f.applyAt(next.Add(2*time.Minute), "SOL", 110)
+	v := f.success("hold", "Holder", "portfolio")
+	if v["available_usd"] != "0.00" || v["equity_usd"] != "19900.00" || v["weekly_gain_usd"] != "-100.00" || v["total_positions"] != float64(1) {
+		t.Fatal(v)
+	}
+	for scope, want := range map[string]string{"previous": "Holder", "current": "Quick", "all_time": "Holder"} {
+		r := f.act("rank", "Other", "standings", "week", scope)
+		row := r["data"].([]any)[0].(map[string]any)
+		if row["Nick"] != want {
+			t.Fatal(scope, row)
+		}
+	}
+	f.success("close", "Holder", "close", "id", "1")
+	f.applyAt(next.Add(3*time.Minute), "BTC", 198)
+	if v := f.success("closed", "Holder", "portfolio"); v["available_usd"] != "19800.00" || v["weekly_gain_usd"] != "-200.00" {
+		t.Fatal(v)
+	}
+	if err := f.rollover(t.Context(), next); err != nil {
+		t.Fatal(err)
+	}
+	var crowns int
+	if err := f.DB.QueryRow("SELECT count(*) FROM paper_notices WHERE operation='standings'").Scan(&crowns); err != nil || crowns != 1 {
+		t.Fatal(crowns, err)
+	}
+}
+
+func TestReturningLegacyWalletAndSmallLoss(t *testing.T) {
+	f := gameFixture(t)
+	w := weekStart(monday).Unix()
+	if _, err := f.DB.Exec("INSERT INTO paper_members VALUES('one','#room','A','A'); INSERT INTO paper_weeks VALUES('one','#room',?,1);", w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.DB.Exec("INSERT INTO paper_accounts(network,room,person,nick,week,cash) VALUES('one','#room','A','A',?,1)", w); err != nil {
+		t.Fatal(err)
+	}
+	f.nowAt = monday.AddDate(0, 0, 7)
+	v := f.success("return", "A", "portfolio")
+	if v["available_usd"] != "0.01" || v["weekly_gain_usd"] != "0.00" || v["new_player"] != nil {
+		t.Fatal(v)
+	}
+	if dollars(-1) != "-0.01" || dollars(-101) != "-1.01" {
+		t.Fatal("signed cents")
 	}
 }
