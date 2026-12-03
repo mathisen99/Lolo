@@ -105,6 +105,9 @@ func (s *Service) search(ctx context.Context, query, class string) v1.ToolResult
 		return bad()
 	}
 	q := strings.ToUpper(strings.TrimSpace(query))
+	if code, ok := instrumentAliases[q]; ok {
+		q = code
+	}
 	hits := []searchHit{}
 	seen := map[string]bool{}
 	add := func(i Instrument) {

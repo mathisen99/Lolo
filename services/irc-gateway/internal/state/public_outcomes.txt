@@ -265,6 +265,7 @@ timeout
 too_many_input_files
 tool_limit
 topic_or_date_required
+trade_cancelled
 trade_closed
 trade_expired
 trade_feed_gap
@@ -273,6 +274,7 @@ trade_lost
 trade_opened
 trade_refunded
 trade_stopped
+trade_target_reached
 trade_tied
 trade_week_closed
 trade_won

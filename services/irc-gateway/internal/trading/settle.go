@@ -96,8 +96,10 @@ func (s *Service) finish(tx *sql.Tx, r *record, status string, payout int64, at 
 	}
 	var followup string
 	switch status {
-	case "trade_closed":
+	case "trade_cancelled", "trade_closed":
 		followup = r.CloseRequest
+	case "trade_target_reached":
+		followup = r.TargetRequest
 	case "trade_stopped":
 		followup = r.StopRequest
 	}
@@ -119,8 +121,20 @@ func (s *Service) finish(tx *sql.Tx, r *record, status string, payout int64, at 
 		body += " " + r.quickSource()
 	} else if i.ISIN == "" {
 		body += " " + CryptoSource
+	} else {
+		body += " " + i.stockSource()
 	}
 	return s.notice(tx, r.room, r.person, r.Kind, body)
+}
+func (s *Service) orderTrigger(st Stop, o Order, profit bool, at time.Time) Price {
+	if !st.Percent {
+		for _, split := range s.splits {
+			if split.Asset == o.Asset && st.After.Before(split.At) && !at.Before(split.At) {
+				st.Value = adjustPrice(st.Value, split)
+			}
+		}
+	}
+	return triggerPrice(st, o, profit)
 }
 func (s *Service) tickOrder(tx *sql.Tx, r *record, t Tick) (bool, error) {
 	if (r.QuoteVenue == krakenVenue) != (t.Venue == krakenVenue) || !t.At.After(r.Accepted) || !t.At.After(r.MarkAt) {
@@ -137,6 +151,20 @@ func (s *Service) tickOrder(tx *sql.Tx, r *record, t Tick) (bool, error) {
 		}
 	}
 	newlyOpened := r.Opened.IsZero()
+	if newlyOpened && r.Limit > 0 {
+		if !r.CloseAfter.IsZero() && t.At.After(r.CloseAfter) {
+			return true, s.finish(tx, r, "trade_cancelled", r.Stake, t.At)
+		}
+		limit := r.Limit
+		for _, split := range s.splits {
+			if split.Asset == r.Asset && r.Accepted.Before(split.At) && !t.At.Before(split.At) {
+				limit = adjustPrice(limit, split)
+			}
+		}
+		if (r.Side == "long" && t.Price > limit) || (r.Side == "short" && t.Price < limit) {
+			return false, nil
+		}
+	}
 	if newlyOpened {
 		r.Opened = t.At
 		r.EntryObserved = t.Observed
@@ -151,11 +179,7 @@ func (s *Service) tickOrder(tx *sql.Tx, r *record, t Tick) (bool, error) {
 			if split.Asset == r.Asset && r.MarkAt.Before(split.At) && !t.At.Before(split.At) {
 				r.Basis = adjustPrice(r.Basis, split)
 				r.StopPrice = adjustPrice(r.StopPrice, split)
-				for idx, st := range r.Stops {
-					if !st.Percent && st.After.Before(split.At) {
-						r.Stops[idx].Value = adjustPrice(st.Value, split)
-					}
-				}
+				r.TargetPrice = adjustPrice(r.TargetPrice, split)
 			}
 		}
 	}
@@ -163,9 +187,14 @@ func (s *Service) tickOrder(tx *sql.Tx, r *record, t Tick) (bool, error) {
 	r.MarkAt = t.At
 	r.MarkObserved = t.Observed
 	for len(r.Stops) > 0 && t.At.After(r.Stops[0].After) {
-		r.StopPrice = stopPrice(r.Stops[0], r.Order)
+		r.StopPrice = s.orderTrigger(r.Stops[0], r.Order, false, t.At)
 		r.StopRequest = r.Stops[0].Request
 		r.Stops = r.Stops[1:]
+	}
+	for len(r.Targets) > 0 && t.At.After(r.Targets[0].After) {
+		r.TargetPrice = s.orderTrigger(r.Targets[0], r.Order, true, t.At)
+		r.TargetRequest = r.Targets[0].Request
+		r.Targets = r.Targets[1:]
 	}
 	if r.Kind == "bet" && !newlyOpened {
 		status, payout := "trade_lost", int64(0)
@@ -184,6 +213,8 @@ func (s *Service) tickOrder(tx *sql.Tx, r *record, t Tick) (bool, error) {
 			status = "trade_liquidated"
 		case r.StopPrice > 0 && (r.Side == "long" && r.Mark <= r.StopPrice || r.Side == "short" && r.Mark >= r.StopPrice):
 			status = "trade_stopped"
+		case r.TargetPrice > 0 && (r.Side == "long" && r.Mark >= r.TargetPrice || r.Side == "short" && r.Mark <= r.TargetPrice):
+			status = "trade_target_reached"
 		case !r.CloseAfter.IsZero() && t.At.After(r.CloseAfter):
 			status = "trade_closed"
 		case !r.Due.IsZero() && !t.At.Before(r.Due):
@@ -199,7 +230,7 @@ func (s *Service) tickOrder(tx *sql.Tx, r *record, t Tick) (bool, error) {
 		}
 		i, _ := resolve(r.Asset)
 		if i.ISIN != "" {
-			if e := s.notice(tx, r.room, r.person, r.Kind, fmt.Sprintf("%s #%d %s %s filled at %s %s (%s exchange time)", r.nick, r.ID, r.Asset, r.Side, r.Entry, i.Currency, t.At.Format(time.RFC3339))); e != nil {
+			if e := s.notice(tx, r.room, r.person, r.Kind, fmt.Sprintf("%s #%d %s %s filled at %s %s (%s exchange time)", r.nick, r.ID, r.Asset, r.Side, r.Entry, i.Currency+" on "+i.Venue, t.At.Format(time.RFC3339))); e != nil {
 				return false, e
 			}
 		}
@@ -277,18 +308,18 @@ func (s *Service) apply(ctx context.Context, ticks []Tick, now time.Time, file s
 	}
 	return tx.Commit()
 }
-func (s *Service) openAssets(ctx context.Context) (map[string]bool, time.Time, error) {
+func (s *Service) openAssets(ctx context.Context) (map[string]bool, map[stockFeed]time.Time, error) {
 	tx, e := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if e != nil {
-		return nil, time.Time{}, e
+		return nil, nil, e
 	}
 	defer tx.Rollback()
 	rows, e := s.active(tx)
 	if e != nil {
-		return nil, time.Time{}, e
+		return nil, nil, e
 	}
 	codes := map[string]bool{}
-	var from time.Time
+	from := make(map[stockFeed]time.Time)
 	for _, r := range rows {
 		if r.QuoteVenue == krakenVenue {
 			continue
@@ -302,8 +333,8 @@ func (s *Service) openAssets(ctx context.Context) (map[string]bool, time.Time, e
 		if at.IsZero() {
 			at = r.Accepted
 		}
-		if from.IsZero() || at.Before(from) {
-			from = at
+		if first := from[i.feed()]; first.IsZero() || at.Before(first) {
+			from[i.feed()] = at
 		}
 	}
 	return codes, from, nil
@@ -335,40 +366,56 @@ func (s *Service) cryptoStep(ctx context.Context, start time.Time) error {
 	}
 	return s.apply(ctx, ticks, s.now(), "", true)
 }
-func (s *Service) stockStep(ctx context.Context) error {
-	_, from, e := s.openAssets(ctx)
+func (s *Service) stockStep(ctx context.Context, feed stockFeed) error {
+	_, starts, e := s.openAssets(ctx)
+	from := starts[feed]
 	if e != nil || from.IsZero() {
 		return e
 	}
-	files, e := s.reports(ctx)
+	files, e := s.reports(ctx, feed)
 	if e != nil {
 		return e
 	}
 	if len(files) == 0 {
 		return nil
 	}
-	earliest, _ := fileTime(files[0])
+	earliest, _ := feed.fileTime(files[0])
 	// Report names cover every publication minute, including empty minutes.
 	// An archive that rotated past an unprocessed session cannot price its stops.
 	var latest string
-	if e = s.DB.QueryRowContext(ctx, "SELECT coalesce(max(file),'') FROM paper_reports WHERE network=?", s.DB.Network).Scan(&latest); e != nil {
+	if e = s.DB.QueryRowContext(ctx, "SELECT coalesce(max(file),'') FROM paper_reports WHERE network=? AND file GLOB ?", s.DB.Network, string(feed)+"*").Scan(&latest); e != nil {
 		return e
 	}
-	cursor, err := fileTime(latest)
+	cursor, err := feed.fileTime(latest)
 	if err == nil && cursor.Add(time.Minute).After(from) {
 		from = cursor.Add(time.Minute)
 	}
-	if cashSessionBetween(from, earliest) {
-		if e = s.closeStockGap(ctx, earliest, from); e != nil {
+	if feed.cashSessionBetween(from, earliest) {
+		if e = s.closeStockGap(ctx, feed, earliest, from); e != nil {
 			return e
 		}
 	}
+	nextMinute := from
+	if earliest.After(nextMinute) {
+		nextMinute = earliest
+	}
 	done := 0
 	for _, file := range files {
-		t, e := fileTime(file)
-		if e != nil || !t.Add(time.Minute).After(from) {
+		t, e := feed.fileTime(file)
+		if e != nil || !t.Add(time.Minute).After(from) || feed == tradegate && !feed.cashMinute(t) {
 			continue
 		}
+		// A later file can appear before its predecessor. Let publication catch
+		// up before treating a missing in-session minute as a feed gap.
+		if feed == tradegate && feed.cashSessionBetween(nextMinute, t) {
+			if s.now().Before(t.Add(25 * time.Minute)) {
+				return nil
+			}
+			if err := s.closeStockGap(ctx, feed, t, nextMinute); err != nil {
+				return err
+			}
+		}
+		nextMinute = t.Add(time.Minute)
 		var processed bool
 		if e = s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM paper_reports WHERE network=? AND file=?)", s.DB.Network, file).Scan(&processed); e != nil {
 			return e
@@ -376,7 +423,7 @@ func (s *Service) stockStep(ctx context.Context) error {
 		if processed {
 			continue
 		}
-		ticks, e := s.report(ctx, file)
+		ticks, e := s.report(ctx, feed, file)
 		if e != nil {
 			return e
 		}
@@ -403,7 +450,7 @@ func (s *Service) rollover(ctx context.Context, now time.Time) error {
 }
 func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		ticker := time.NewTicker(5 * time.Second)
@@ -419,21 +466,24 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		}
 	}()
-	go func() {
-		defer wg.Done()
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for ctx.Err() == nil {
-			if err := s.stockStep(ctx); err != nil && ctx.Err() == nil {
-				slog.Warn("Stock game data unavailable")
+	for _, feed := range []stockFeed{nordic, tradegate} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for ctx.Err() == nil {
+				if err := s.stockStep(ctx, feed); err != nil && ctx.Err() == nil {
+					slog.Warn("Stock game data unavailable", "feed", string(feed))
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
+		}()
+	}
 	defer wg.Wait()
 	lastWeekCheck := time.Time{}
 	for ctx.Err() == nil {

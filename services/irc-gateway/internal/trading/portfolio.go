@@ -64,7 +64,7 @@ func (s *Service) personal(tx *sql.Tx, op, room, p string, w int64) (v1.ToolResu
 				if o.QuoteVenue == krakenVenue {
 					source = o.quickSource()
 				} else if i.ISIN != "" {
-					source = StockSource
+					source = i.stockSource()
 				}
 				if !slices.Contains(sources, source) {
 					sources = append(sources, source)
@@ -116,6 +116,22 @@ func positionView(o Order, active bool) map[string]any {
 	i, _ := resolve(o.Asset)
 	v := map[string]any{"id": o.ID, "asset": o.Asset, "side": o.Side, "kind": o.Kind, "status": o.Status,
 		"stake_usd": dollars(o.Stake), "accepted_at": o.Accepted, "quote_currency": i.Currency}
+	if o.Kind == "open" {
+		v["leverage"], v["initial_exposure_usd"] = o.multiple(), o.exposure()
+		if o.Limit > 0 {
+			v["entry_limit"] = o.Limit
+		}
+		if o.TargetPrice > 0 {
+			v["active_take_profit_price"] = o.TargetPrice
+		}
+		if len(o.Targets) > 0 {
+			st := o.Targets[len(o.Targets)-1]
+			v["requested_take_profit"], v["requested_take_profit_after"] = st.display(), st.After
+		}
+	}
+	if i.ISIN != "" {
+		v["quote_venue"], v["price_source"], v["delay_minutes"] = i.Venue, i.stockSource(), 15
+	}
 	if o.QuoteVenue == krakenVenue {
 		v["price_source"] = o.quickSource()
 		if !o.EntryObserved.IsZero() {
@@ -147,13 +163,7 @@ func positionView(o Order, active bool) map[string]any {
 	}
 	if len(o.Stops) > 0 {
 		st := o.Stops[len(o.Stops)-1]
-		value := st.Value.String()
-		if st.Percent {
-			value += "%"
-		} else if st.Value == 0 {
-			value = "none"
-		}
-		v["requested_stop"], v["requested_stop_after"] = value, st.After
+		v["requested_stop"], v["requested_stop_after"] = st.display(), st.After
 	}
 	if !o.CloseAfter.IsZero() {
 		v["exit_requested_at"] = o.CloseAfter

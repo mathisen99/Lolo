@@ -46,6 +46,8 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 		{"Lolo, 100 play dollars on Bitcoin going up.", game, map[string]string{"action": "bet", "asset": "Bitcoin", "side": "up", "stake": "100"}, trading.KrakenSource},
 		{"Lolo, make that a separate 30-second Ether bet for $200 down.", game, map[string]string{"action": "bet", "asset": "ETH", "side": "down", "duration": "30s", "stake": "200"}, "minimum_seconds"},
 		{"Lolo, 200 on Ether slipping over five minutes.", game, map[string]string{"action": "bet", "asset": "ETH", "side": "down", "duration": "5m", "stake": "200"}, "5m0s"},
+		{"Lolo, short NVIDIA with 10% of my available bankroll, limit €140, take profit 5%.", game, map[string]string{"action": "open", "asset": "NVIDIA", "side": "short", "stake": "10%", "limit": "140", "take_profit": "5%"}, "XGAT"},
+		{"Lolo: long ₿, all in, leverage 3x, week", game, map[string]string{"action": "open", "asset": "BTC", "side": "long", "stake": "all", "leverage": "3", "duration": "168h"}, "25515.00"},
 	}
 	var step, round atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +113,7 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 	defer api.Close()
 	buildFixtureWorker(t, source, api.URL, "")
 	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "BROWSERBASE_API_KEY=", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
+		s.g.Config.CryptoKey = "fixture"
 		if _, err := s.g.DB.Exec("INSERT INTO paper_prices VALUES(?,?,?,?,?)", "FI0009000681", time.Now().Add(-16*time.Minute).UnixNano(), 750000000, "XHEL", "EUR"); err != nil {
 			t.Fatal(err)
 		}

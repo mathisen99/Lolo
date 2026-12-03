@@ -29,6 +29,10 @@ type Stop struct {
 	After   time.Time
 }
 type Order struct {
+	Leverage                                  int64  `json:",omitempty"`
+	Limit, TargetPrice                        Price  `json:",omitempty"`
+	Targets                                   []Stop `json:",omitempty"`
+	TargetRequest                             string `json:",omitempty"`
 	QuoteVenue, RefundReason                  string `json:",omitempty"`
 	CloseRequest, StopRequest                 string `json:",omitempty"`
 	ID                                        int64
@@ -64,6 +68,7 @@ func cashValue(o Order) int64 {
 		change = -change
 	}
 	r := new(big.Rat).SetFrac(new(big.Int).Mul(big.NewInt(o.Stake), big.NewInt(change)), big.NewInt(int64(o.Basis)))
+	r.Mul(r, big.NewRat(o.multiple(), 1))
 	r.Add(r, big.NewRat(o.Stake, 1))
 	if r.Sign() <= 0 {
 		return 0
@@ -86,31 +91,47 @@ func parseStop(s string, at time.Time) (Stop, bool) {
 	}
 	n, ok := scaled(raw, 100000000)
 	st.Value, st.Percent = Price(n), pct
-	return st, ok && (!pct || n < 100*100000000)
+	return st, ok
 }
-func stopPrice(st Stop, o Order) Price {
+func parseTrigger(raw string, at time.Time, profit bool, side string) (Stop, bool) {
+	st, ok := parseStop(raw, at)
+	if st.Percent && st.Value >= 100*100000000 && (side == "long" && !profit || side == "short" && profit) {
+		return st, false
+	}
+	return st, ok
+}
+func triggerPrice(st Stop, o Order, profit bool) Price {
 	if !st.Percent {
 		return st.Value
 	}
 	f := int64(100 * 100000000)
 	adjust := int64(st.Value)
-	if o.Side == "long" {
+	if (o.Side == "long") != profit {
 		adjust = -adjust
 	}
 	n := new(big.Int).Mul(big.NewInt(int64(o.Basis)), big.NewInt(f+adjust))
 	n.Quo(n, big.NewInt(f))
+	if !n.IsInt64() {
+		return Price(1<<63 - 1)
+	}
 	return Price(n.Int64())
 }
 func bad() v1.ToolResult               { return v1.ToolResult{Status: "invalid_arguments"} }
 func reject(code string) v1.ToolResult { return v1.ToolResult{Status: code} }
 func rules(crypto bool) any {
+	var playable []Instrument
+	for _, i := range instruments {
+		if i.Playable {
+			playable = append(playable, i)
+		}
+	}
 	return map[string]any{
 		"currency": "fictional USD", "starting_cash": startingCash / 100,
-		"week": "Monday midnight Europe/Mariehamn", "assets": instruments[:5], "crypto_configured": crypto, "quick_configured": true, "quick_price_source": KrakenSource, "quick_default_seconds": 60,
+		"week": "Monday midnight Europe/Mariehamn", "assets": playable, "crypto_configured": crypto, "quick_configured": true, "quick_price_source": KrakenSource, "quick_default_seconds": 60,
 		"quick_seconds": []int{60, 300}, "quick_stake_max": 1000,
 		"quick_payout":        "win returns twice the stake, loss returns zero, an unchanged price returns the stake. Each boundary uses the first Kraken USD trade within the following minute. Delayed exchange data is retried.",
 		"stock_delay_minutes": 15,
-		"regular":             "1x percentage return on stake, maximum loss is stake. Positions carry across weeks until a stop, manual exit, timer or liquidation.",
+		"regular":             "Long and short positions use 1x to 10x isolated leverage (default 1x). Play-dollar return is stake times leverage times the listing’s percentage change. Maximum loss is the stake. Optional limit entry, stop loss, take profit and holding duration. Positions carry across weeks.",
 		"weekly_score":        "change in marked equity from the start of the week; top gain wins",
 		"all_time":            "current cash plus the marked value of open positions in this channel",
 		"refill":              "At Monday reset, zero cash and no open positions restores $10,000. Refills do not count as gains.",
@@ -262,6 +283,18 @@ func receiptKey(args map[string]string) string {
 	if i, ok := lookupInstrument(key["asset"]); ok && i.Playable {
 		key["asset"] = i.Code
 	}
+	if n, ok := stakePercent(key["stake"]); ok {
+		key["stake"] = dollars(n) + "%"
+	}
+	if key["action"] == "open" && key["leverage"] != "" {
+		if n, ok := orderLeverage(key["leverage"]); ok {
+			if n == 1 {
+				delete(key, "leverage")
+			} else {
+				key["leverage"] = strconv.FormatInt(n, 10)
+			}
+		}
+	}
 	if moneyPattern.MatchString(key["stake"]) {
 		if n, ok := scaled(key["stake"], 100); ok {
 			key["stake"] = dollars(n)
@@ -273,10 +306,12 @@ func receiptKey(args map[string]string) string {
 	if d, err := time.ParseDuration(key["duration"]); err == nil {
 		key["duration"] = d.String()
 	}
-	if stop, ok := parseStop(key["stop"], time.Time{}); ok && stop.Value > 0 {
-		key["stop"] = stop.Value.String()
-		if stop.Percent {
-			key["stop"] += "%"
+	for _, field := range []string{"stop", "take_profit", "limit"} {
+		if stop, ok := parseStop(key[field], time.Time{}); ok && stop.Value > 0 {
+			key[field] = stop.Value.String()
+			if stop.Percent {
+				key[field] += "%"
+			}
 		}
 	}
 	b, _ := json.Marshal(key)
@@ -311,14 +346,14 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 		}
 		return v1.ToolResult{Status: "game_refill_pending", Data: map[string]any{"refill_at": week.AddDate(0, 0, 7), "refill_usd": dollars(startingCash)}}, nil
 	case "open", "bet":
-		if !validArgs(a, "asset", "stake", "side", "stop", "duration") || !moneyPattern.MatchString(a["stake"]) {
+		if !validArgs(a, "asset", "stake", "side", "stop", "duration", "leverage", "limit", "take_profit") {
 			return bad(), nil
 		}
-		stake, ok := scaled(a["stake"], 100)
+		stake, ok := stakeCents(a["stake"], cash)
 		if !ok {
 			return bad(), nil
 		}
-		if stake > cash {
+		if stake <= 0 || stake > cash {
 			return reject("game_insufficient_cash"), nil
 		}
 		i, ok := lookupInstrument(a["asset"])
@@ -334,10 +369,13 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 			if e != nil || d <= 0 || d > 7*24*time.Hour {
 				return bad(), nil
 			}
+			if op == "open" && d < time.Minute {
+				return v1.ToolResult{Status: "invalid_arguments", Data: map[string]int{"minimum_seconds": 60}}, nil
+			}
 			o.Duration = d
 		}
 		if op == "bet" {
-			if i.ISIN != "" || a["stop"] != "" || !slices.Contains([]string{"up", "down"}, o.Side) || stake > 100000 {
+			if i.ISIN != "" || a["leverage"] != "" || a["limit"] != "" || a["take_profit"] != "" || a["stop"] != "" || !slices.Contains([]string{"up", "down"}, o.Side) || stake > 100000 {
 				return bad(), nil
 			}
 			if o.Duration == 0 {
@@ -349,11 +387,30 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 			o.QuoteVenue = krakenVenue
 			o.Due = now.UTC().Truncate(slot).Add(slot + o.Duration)
 		} else {
+			leverage, valid := orderLeverage(a["leverage"])
+			if !valid {
+				return v1.ToolResult{Status: "invalid_arguments", Data: map[string]any{"min_leverage": 1, "max_leverage": maxLeverage}}, nil
+			}
+			o.Leverage = leverage
+			if a["limit"] != "" {
+				n, ok := scaled(a["limit"], 100000000)
+				if !decimalPattern.MatchString(a["limit"]) || !ok {
+					return bad(), nil
+				}
+				o.Limit = Price(n)
+			}
+			if a["take_profit"] != "" {
+				st, ok := parseTrigger(a["take_profit"], now, true, o.Side)
+				if !ok || st.Value == 0 {
+					return bad(), nil
+				}
+				o.Targets = []Stop{st}
+			}
 			if o.Side != "long" && o.Side != "short" {
 				return bad(), nil
 			}
 			if a["stop"] != "" {
-				st, ok := parseStop(a["stop"], now)
+				st, ok := parseTrigger(a["stop"], now, false, o.Side)
 				if !ok || st.Value == 0 {
 					return bad(), nil
 				}
@@ -379,7 +436,17 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 			"id": o.ID, "status": "pending", "kind": op, "asset": i.Code, "side": o.Side,
 			"stake_usd": dollars(stake), "available_usd": dollars(cash - stake), "practice": practice,
 		}
+		if op == "open" {
+			receipt["leverage"], receipt["exposure_usd"] = o.multiple(), o.exposure()
+			if o.Limit > 0 {
+				receipt["entry_limit"] = o.Limit
+			}
+			if a["take_profit"] != "" {
+				receipt["take_profit"] = a["take_profit"]
+			}
+		}
 		if i.ISIN != "" {
+			receipt["quote_currency"], receipt["quote_venue"], receipt["price_source"] = i.Currency, i.Venue, i.stockSource()
 			receipt["stock_delay_minutes"] = 15
 		}
 		if o.Duration > 0 {
@@ -395,7 +462,7 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 		}
 		return result(receipt), nil
 	case "close", "stop":
-		if !validArgs(a, "id", "stop") || op == "close" && a["stop"] != "" {
+		if !validArgs(a, "id", "stop", "take_profit") || op == "close" && (a["stop"] != "" || a["take_profit"] != "") {
 			return bad(), nil
 		}
 		id, e := strconv.ParseInt(a["id"], 10, 64)
@@ -418,12 +485,25 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 			return reject("game_position_unavailable"), nil
 		}
 		if op == "stop" {
-			st, ok := parseStop(a["stop"], now)
-			if !ok {
+			if a["stop"] == "" && a["take_profit"] == "" {
 				return bad(), nil
 			}
-			st.Request = req
-			o.Stops = append(o.Stops, st)
+			for _, field := range []string{"stop", "take_profit"} {
+				if a[field] == "" {
+					continue
+				}
+				isTarget := field == "take_profit"
+				st, ok := parseTrigger(a[field], now, isTarget, o.Side)
+				if !ok {
+					return bad(), nil
+				}
+				st.Request = req
+				if isTarget {
+					o.Targets = append(o.Targets, st)
+				} else {
+					o.Stops = append(o.Stops, st)
+				}
+			}
 		} else {
 			o.CloseAfter = now.UTC()
 			o.CloseRequest = req

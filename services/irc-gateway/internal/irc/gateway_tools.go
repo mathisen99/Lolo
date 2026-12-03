@@ -41,6 +41,9 @@ func (s *session) executeGateway(j toolJob) {
 			spec = toolspec.GameWithImages
 		}
 	}
+	if c.Name == toolspec.TradingGame.Name && len(a) == len(toolspec.BasicTradingGame.Fields) {
+		spec = toolspec.BasicTradingGame
+	}
 	fields := spec.Fields
 	if c.Name == toolspec.HostBash.Name {
 		// Stable gateway wire contract, also used by already-deployed workers.

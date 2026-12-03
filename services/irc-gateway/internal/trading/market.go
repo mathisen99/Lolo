@@ -48,14 +48,29 @@ var instruments = []Instrument{
 	{"BTC", "Bitcoin", "", "Live Coin Watch", "USD", true}, {"ETH", "Ethereum", "", "Live Coin Watch", "USD", true}, {"SOL", "Solana", "", "Live Coin Watch", "USD", true},
 	{"NOKIA", "Nokia", "FI0009000681", "XHEL", "EUR", true}, {"KNEBV", "KONE B", "FI0009013403", "XHEL", "EUR", true},
 	{"NESTE", "Neste", "FI0009013296", "XHEL", "EUR", false}, {"SAMPO", "Sampo", "FI4000552500", "XHEL", "EUR", false}, {"FORTUM", "Fortum", "FI0009007132", "XHEL", "EUR", false},
+	{"NVDA", "NVIDIA", "US67066G1040", "XGAT", "EUR", true},
+	{"AAPL", "Apple", "US0378331005", "XGAT", "EUR", true},
+	{"MSFT", "Microsoft", "US5949181045", "XGAT", "EUR", true},
+	{"AMZN", "Amazon", "US0231351067", "XGAT", "EUR", true},
+	{"GOOGL", "Alphabet Class A", "US02079K3059", "XGAT", "EUR", true},
+	{"META", "Meta Platforms", "US30303M1027", "XGAT", "EUR", true},
+	{"TSLA", "Tesla", "US88160R1014", "XGAT", "EUR", true},
+	{"AMD", "Advanced Micro Devices", "US0079031078", "XGAT", "EUR", true},
+	{"INTC", "Intel", "US4581401001", "XGAT", "EUR", true},
+	{"AVGO", "Broadcom", "US11135F1012", "XGAT", "EUR", true},
 }
+var instrumentAliases = map[string]string{"KONE": "KNEBV", "₿": "BTC", "GOOGLE": "GOOGL", "ALPHABET": "GOOGL", "FACEBOOK": "META", "ETHER": "ETH"}
+
 var isinPattern = regexp.MustCompile("^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 var coinPattern = regexp.MustCompile("^[A-Z0-9_]{1,20}$")
 
 func resolve(s string) (Instrument, bool) {
 	s = strings.ToUpper(strings.TrimSpace(s))
+	if code, ok := instrumentAliases[s]; ok {
+		s = code
+	}
 	for _, i := range instruments {
-		if s == i.Code || s == strings.ToUpper(i.Name) || (i.ISIN != "" && s == i.ISIN) || s == "KONE" && i.Code == "KNEBV" {
+		if s == i.Code || s == strings.ToUpper(i.Name) || (i.ISIN != "" && s == i.ISIN) {
 			return i, true
 		}
 	}
@@ -114,7 +129,7 @@ type Service struct {
 	directoryURL             string
 	DB                       *state.Store
 	key, cryptoURL, stockURL string
-	krakenURL                string
+	krakenURL, tradegateURL  string
 	http                     *http.Client
 	now                      func() time.Time
 
@@ -130,7 +145,7 @@ func New(db *state.Store, key string) *Service {
 	transport.Protocols.SetHTTP1(true)
 	transport.TLSClientConfig = &tls.Config{NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12}
 	redirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Service{DB: db, key: key, krakenURL: "https://api.kraken.com/0/public/Trades", directoryURL: "https://api.nasdaq.com/api/nordic/screener/shares", cryptoURL: "https://api.livecoinwatch.com", stockURL: "https://tradereports.nasdaq.com",
+	return &Service{DB: db, key: key, tradegateURL: "https://mfs.deutsche-boerse.com", krakenURL: "https://api.kraken.com/0/public/Trades", directoryURL: "https://api.nasdaq.com/api/nordic/screener/shares", cryptoURL: "https://api.livecoinwatch.com", stockURL: "https://tradereports.nasdaq.com",
 		http:      &http.Client{Transport: http.DefaultTransport, Timeout: 12 * time.Second, CheckRedirect: redirect},
 		stockHTTP: &http.Client{Transport: transport, Timeout: 12 * time.Second, CheckRedirect: redirect}, now: time.Now}
 }
@@ -282,9 +297,10 @@ func (s *Service) Lookup(ctx context.Context, a map[string]string) v1.ToolResult
 		if err != nil {
 			return failure(err)
 		}
-		data = append(data, map[string]any{"instrument": i, "price": t.Price, "currency": t.Currency, "venue": t.Venue, "exchange_time": t.At, "delay_minutes": 15, "source": StockSource})
-		if !slices.Contains(links, StockSource) {
-			links = append(links, StockSource)
+		src := i.stockSource()
+		data = append(data, map[string]any{"instrument": i, "price": t.Price, "currency": t.Currency, "venue": t.Venue, "exchange_time": t.At, "delay_minutes": 15, "source": src})
+		if !slices.Contains(links, src) {
+			links = append(links, src)
 		}
 	}
 	if len(codes) > 0 {
@@ -324,13 +340,13 @@ func (s *Service) history(ctx context.Context, i Instrument, d time.Duration) v1
 		count++
 	}
 	if i.ISIN != "" {
-		src = StockSource
+		src = i.stockSource()
 		quote, err := s.stockQuote(ctx, i)
 		if err != nil {
 			return failure(err)
 		}
 		i.Venue, i.Currency = quote.Venue, quote.Currency
-		if err = s.sampleStockHistory(ctx, now.Add(-d), now); err != nil && ctx.Err() != nil {
+		if err = s.sampleStockHistory(ctx, i.feed(), now.Add(-d), now); err != nil && ctx.Err() != nil {
 			return failure(err)
 		}
 		rows, e := s.DB.QueryContext(ctx, "SELECT at,price FROM paper_prices WHERE asset=? AND venue=? AND currency=? AND at BETWEEN ? AND ? ORDER BY at", i.ISIN, i.Venue, i.Currency, now.Add(-d).UnixNano(), now.UnixNano())

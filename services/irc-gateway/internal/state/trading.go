@@ -40,7 +40,8 @@ func (s *Store) pruneTrading(now time.Time) error {
 	}{
 		{"DELETE FROM paper_prices WHERE at<?", now.AddDate(0, 0, -30).UnixNano()},
 		{"DELETE FROM paper_receipts WHERE created<?", now.AddDate(0, 0, -7).Unix()},
-		{"DELETE FROM paper_reports WHERE file<?", "NordicEquity-posttrade-" + now.AddDate(0, 0, -7).UTC().Format(time.DateOnly)},
+		{"DELETE FROM paper_reports WHERE file GLOB 'NordicEquity-posttrade-*' AND file<?", "NordicEquity-posttrade-" + now.AddDate(0, 0, -7).UTC().Format(time.DateOnly)},
+		{"DELETE FROM paper_reports WHERE file GLOB 'DGAT-posttrade-*' AND file<?", "DGAT-posttrade-" + now.AddDate(0, 0, -7).UTC().Format(time.DateOnly)},
 		{"DELETE FROM paper_credits WHERE day<?", now.AddDate(0, 0, -2).UTC().Format(time.DateOnly)},
 	} {
 		if _, err := s.Exec(q.statement, q.cutoff); err != nil {

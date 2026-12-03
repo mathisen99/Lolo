@@ -50,6 +50,7 @@ func (s *session) advertiseTools(q *question) {
 		grants = toolspec.Grants{}
 	}
 	q.request.ToolAccess = &grants
+	q.request.TradingOrderTerms = true
 	q.request.HostActions = true
 	q.request.HostShell = grants.Has(toolspec.HostBash.Name, "")
 	q.request.HistoryPaging = true

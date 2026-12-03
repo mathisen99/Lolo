@@ -18,7 +18,7 @@ const sampleHeader = "\"sep=;\"\nTrading date and time;Instrument identification
 func TestMarketProvidersAndCoverage(t *testing.T) {
 	f := gameFixture(t)
 	traded := monday.Add(-16 * time.Minute)
-	file := reportPrefix + traded.In(marketZone).Format("2006-01-02T1504")
+	file := string(nordic) + traded.In(marketZone).Format("2006-01-02T1504")
 	row := func(at time.Time, price, venue, currency, flag, id string) string {
 		return fmt.Sprintf("%s;FI0009000681;%s;%s;MONE;%s;CLOB;%s;%s\n", at.Format(time.RFC3339Nano), price, currency, venue, flag, id)
 	}
@@ -115,7 +115,7 @@ func TestMissingStockSessionActivityAndCash(t *testing.T) {
 	f.applyAt(monday.Add(time.Minute), "NOKIA", 11)
 	f.success("second", "A", "open", "asset", "KONE", "stake", "100", "side", "short")
 	f.nowAt = monday.AddDate(0, 0, 2)
-	if err := f.closeStockGap(t.Context(), f.nowAt, monday.Add(time.Minute)); err != nil {
+	if err := f.closeStockGap(t.Context(), nordic, f.nowAt, monday.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if v := f.success("portfolio", "A", "portfolio"); v["available_usd"] != "10010.00" {
@@ -132,7 +132,7 @@ func TestMissingStockSessionActivityAndCash(t *testing.T) {
 		}
 	}
 	fri := time.Date(2026, 12, 4, 18, 0, 0, 0, marketZone)
-	if cashSessionBetween(fri, fri.AddDate(0, 0, 3).Add(-9*time.Hour)) {
+	if nordic.cashSessionBetween(fri, fri.AddDate(0, 0, 3).Add(-9*time.Hour)) {
 		t.Fatal("weekend treated as a data gap")
 	}
 }
