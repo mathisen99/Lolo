@@ -9,7 +9,7 @@ import (
 
 func (s *session) paperTrade(j toolJob, args map[string]string) {
 	if args["action"] == "scoreboard" {
-		s.marketToolDone(j, s.g.tradingBoard(args))
+		s.toolDone(j, s.g.tradingBoard(args))
 		return
 	}
 	canEnroll := j.q.request.ToolAccess.Has(toolspec.TradingGame.Name, "join") && s.grants(j.q).Has(toolspec.TradingGame.Name, "join") && (j.q.models == nil || !j.q.models.plan.ReviewPrevious)
@@ -25,5 +25,5 @@ func (s *session) paperTrade(j toolJob, args map[string]string) {
 			j.q.tradeRiskNotices = append(j.q.tradeRiskNotices, notice)
 		}
 	}
-	s.marketToolDone(j, r)
+	s.marketToolDone(j, args["action"], r)
 }

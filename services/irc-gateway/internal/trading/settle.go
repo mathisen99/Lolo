@@ -117,13 +117,7 @@ func (s *Service) finish(tx *sql.Tx, r *record, status string, payout int64, at 
 	if r.RefundReason != "" {
 		body += " · " + r.RefundReason
 	}
-	if r.QuoteVenue == krakenVenue {
-		body += " " + r.quickSource()
-	} else if i.ISIN == "" {
-		body += " " + CryptoSource
-	} else {
-		body += " " + i.stockSource()
-	}
+	body += " " + r.priceSource(i)
 	return s.notice(tx, r.room, r.person, r.Kind, body)
 }
 func (s *Service) orderTrigger(st Stop, o Order, profit bool, at time.Time) Price {

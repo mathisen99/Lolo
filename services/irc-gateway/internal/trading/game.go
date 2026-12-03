@@ -173,6 +173,17 @@ func (s *Service) Trade(ctx context.Context, room, person, nick, request string,
 		if err == nil {
 			var r v1.ToolResult
 			err = json.Unmarshal(cached, &r)
+			if data, ok := r.Data.(map[string]any); err == nil && ok && r.Status == "ok" && len(r.SourceURLs) == 0 && (op == "open" || op == "bet") {
+				// Older receipts predate source metadata. Kraken placements
+				// already recorded their pair URL; earlier quick bets used LCW.
+				source, _ := data["price_source"].(string)
+				if source == "" {
+					asset, _ := data["asset"].(string)
+					i, _ := resolve(asset)
+					source = (Order{Asset: asset}).priceSource(i)
+				}
+				return placementReceipt(data, source), nil
+			}
 			return r, err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -453,21 +464,20 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 			}
 		}
 		if i.ISIN != "" {
-			receipt["quote_currency"], receipt["quote_venue"], receipt["price_source"] = i.Currency, i.Venue, i.stockSource()
+			receipt["quote_currency"], receipt["quote_venue"] = i.Currency, i.Venue
 			receipt["stock_delay_minutes"] = 15
 		}
 		if o.Duration > 0 {
 			receipt["holding_duration"] = o.Duration.String()
 		}
 		if !o.Due.IsZero() {
-			receipt["price_source"] = o.quickSource()
 			receipt["quick_entry"] = o.Due.Add(-o.Duration)
 			receipt["quick_expiry"] = o.Due
 		}
 		if a["stop"] != "" {
 			receipt["stop"] = a["stop"]
 		}
-		return result(receipt), nil
+		return placementReceipt(receipt, o.priceSource(i)), nil
 	case "close", "stop":
 		if !validArgs(a, "id", "stop", "take_profit") || op == "close" && (a["stop"] != "" || a["take_profit"] != "") {
 			return bad(), nil
@@ -521,6 +531,21 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 	}
 	return bad(), nil
 }
+func placementReceipt(data map[string]any, source string) v1.ToolResult {
+	data["price_source"] = source
+	return v1.ToolResult{Status: "ok", Count: 1, Data: data, SourceURLs: []string{source}}
+}
+
+func (o Order) priceSource(i Instrument) string {
+	if o.QuoteVenue == krakenVenue {
+		return o.quickSource()
+	}
+	if i.ISIN != "" {
+		return i.stockSource()
+	}
+	return CryptoSource
+}
+
 func saveOrder(tx *sql.Tx, o Order, active bool) error {
 	b, e := json.Marshal(o)
 	if e != nil {

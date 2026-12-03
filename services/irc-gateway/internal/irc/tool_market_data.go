@@ -57,12 +57,16 @@ func (s *session) finishMarket(done marketResult) {
 	if j.ctx.Err() != nil || j.q.ctx.Err() != nil || s.ai.active[j.q.key] != j.q || j.q.generated || !s.current(j.q) || !s.grants(j.q).Has(j.call.Name, done.op) {
 		done.result = v1.ToolResult{Status: "not_permitted"}
 	}
-	s.marketToolDone(j, done.result)
+	s.marketToolDone(j, done.op, done.result)
 }
 
-func (s *session) marketToolDone(j toolJob, r v1.ToolResult) {
-	if r.Status == "ok" && slices.Contains(r.SourceURLs, trading.CryptoSource) {
-		j.q.marketCredit = trading.CryptoSource
+func (s *session) marketToolDone(j toolJob, op string, r v1.ToolResult) {
+	if r.Status == "ok" {
+		for _, link := range r.SourceURLs {
+			if (op == "open" || op == "bet" || link == trading.CryptoSource) && !slices.Contains(j.q.marketCredits, link) {
+				j.q.marketCredits = append(j.q.marketCredits, link)
+			}
+		}
 	}
 	s.toolDone(j, r)
 }

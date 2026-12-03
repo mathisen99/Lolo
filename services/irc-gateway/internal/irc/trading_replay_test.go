@@ -47,7 +47,7 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 		{"Lolo, 100 play dollars on Bitcoin going up.", game, map[string]string{"action": "bet", "asset": "Bitcoin", "side": "up", "stake": "100"}, trading.KrakenSource},
 		{"Lolo, make that a separate 30-second Ether bet for $200 down.", game, map[string]string{"action": "bet", "asset": "ETH", "side": "down", "duration": "30s", "stake": "200"}, "minimum_seconds"},
 		{"Lolo, 200 on Ether slipping over five minutes.", game, map[string]string{"action": "bet", "asset": "ETH", "side": "down", "duration": "5m", "stake": "200"}, "5m0s"},
-		{"Lolo, short NVIDIA with 10% of my available bankroll, limit €140, take profit 5%.", game, map[string]string{"action": "open", "asset": "NVIDIA", "side": "short", "stake": "10%", "limit": "140", "take_profit": "5%"}, "XGAT"},
+		{"Lolo, go long Microsoft at 2× with 10% of my available bankroll, limit €320, take profit 5%.", game, map[string]string{"action": "open", "asset": "Microsoft", "side": "long", "stake": "10%", "leverage": "2", "limit": "320", "take_profit": "5%"}, "XGAT"},
 		{"Lolo: long ₿, all in, leverage 3x, week", game, map[string]string{"action": "open", "asset": "BTC", "side": "long", "stake": "all", "leverage": "3", "duration": "168h"}, "25515.00"},
 		{"Lolo, where can I watch the league in my browser?", game, map[string]string{"action": "scoreboard"}, "https://botbin.net/trading/0123456789abcdef01234567"},
 		{"Lolo, how did you get that scoreboard link?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, `"operation":"scoreboard"`},
@@ -105,7 +105,12 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 				if st.tool.Name == market.Name {
 					links = []string{trading.StockSource}
 				}
-				output = msg(map[string]any{"answer": "Receipt verified.", "summary": "Verified.", "source_urls": links, "show_sources": true, "python_verified": false, "math_evidence": []string{}})
+				answer := "Receipt verified."
+				if st.evidence == "XGAT" {
+					links = []string{trading.TradegateSource}
+					answer += " Feed: " + trading.TradegateSource
+				}
+				output = msg(map[string]any{"answer": answer, "summary": "Verified.", "source_urls": links, "show_sources": true, "python_verified": false, "math_evidence": []string{}})
 			default:
 				t.Error("unexpected round")
 				http.Error(w, "extra call", 400)
@@ -148,6 +153,21 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 			}
 			if st.args["leverage"] == "3" && (strings.Count(answer, "33.33% drop") != 1 || !strings.Contains(answer, "$8505.00 stake")) {
 				t.Fatal("missing or repeated leveraged order receipt", answer)
+			}
+			if st.evidence == "XGAT" {
+				if strings.Count(answer, "50% drop from entry") != 1 {
+					t.Fatal("missing or repeated risk notice", answer)
+				}
+				if strings.Count(answer, strings.ToLower(trading.TradegateSource)) != 1 || !strings.Contains(answer, "feed: "+strings.ToLower(trading.TradegateSource)) {
+					t.Fatal("stock receipt lost its feed", answer)
+				}
+				saved, err := s.g.DB.SourcesForAnswer(t.Context(), "#fixture", "", time.Now())
+				if err != nil || !slices.Equal(saved.URLs, []string{trading.TradegateSource}) {
+					t.Fatal("receipt source unavailable for follow-up", saved.URLs, err)
+				}
+			}
+			if st.args["leverage"] == "3" && strings.Count(answer, trading.CryptoSource) != 1 {
+				t.Fatal("omitted crypto feed not restored", answer)
 			}
 			if idx == 0 {
 				var n int

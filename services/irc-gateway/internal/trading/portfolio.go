@@ -57,18 +57,10 @@ func (s *Service) personal(tx *sql.Tx, op, room, p string, w int64) (v1.ToolResu
 		o.ID = id
 		total++
 		if len(positions) < 20 {
-			positions = append(positions, positionView(o, active))
-			if o.Entry > 0 {
-				i, _ := resolve(o.Asset)
-				source := CryptoSource
-				if o.QuoteVenue == krakenVenue {
-					source = o.quickSource()
-				} else if i.ISIN != "" {
-					source = i.stockSource()
-				}
-				if !slices.Contains(sources, source) {
-					sources = append(sources, source)
-				}
+			position, source := positionView(o, active)
+			positions = append(positions, position)
+			if !slices.Contains(sources, source) {
+				sources = append(sources, source)
 			}
 		}
 		if active {
@@ -112,10 +104,11 @@ func (s *Service) personal(tx *sql.Tx, op, room, p string, w int64) (v1.ToolResu
 }
 
 // Expose amounts in play dollars and substantiated prices in the listing's currency.
-func positionView(o Order, active bool) map[string]any {
+func positionView(o Order, active bool) (map[string]any, string) {
 	i, _ := resolve(o.Asset)
+	source := o.priceSource(i)
 	v := map[string]any{"id": o.ID, "asset": o.Asset, "side": o.Side, "kind": o.Kind, "status": o.Status,
-		"stake_usd": dollars(o.Stake), "accepted_at": o.Accepted, "quote_currency": i.Currency}
+		"stake_usd": dollars(o.Stake), "accepted_at": o.Accepted, "quote_currency": i.Currency, "price_source": source}
 	if o.Kind == "open" {
 		v["leverage"], v["initial_exposure_usd"] = o.multiple(), o.exposure()
 		if o.Limit > 0 {
@@ -130,10 +123,9 @@ func positionView(o Order, active bool) map[string]any {
 		}
 	}
 	if i.ISIN != "" {
-		v["quote_venue"], v["price_source"], v["delay_minutes"] = i.Venue, i.stockSource(), 15
+		v["quote_venue"], v["delay_minutes"] = i.Venue, 15
 	}
 	if o.QuoteVenue == krakenVenue {
-		v["price_source"] = o.quickSource()
 		if !o.EntryObserved.IsZero() {
 			v["entry_trade_at"] = o.EntryObserved
 			v["last_trade_at"] = o.MarkObserved
@@ -168,5 +160,5 @@ func positionView(o Order, active bool) map[string]any {
 	if !o.CloseAfter.IsZero() {
 		v["exit_requested_at"] = o.CloseAfter
 	}
-	return v
+	return v, source
 }

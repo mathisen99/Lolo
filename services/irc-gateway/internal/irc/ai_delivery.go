@@ -114,8 +114,10 @@ func (s *session) completeAI(e completion) {
 			q.sourceURLs = append(q.sourceURLs, link)
 		}
 	}
-	if q.marketCredit != "" && !slices.Contains(q.sourceURLs, q.marketCredit) {
-		q.sourceURLs = append(q.sourceURLs, q.marketCredit)
+	for _, link := range q.marketCredits {
+		if !slices.Contains(q.sourceURLs, link) {
+			q.sourceURLs = append(q.sourceURLs, link)
+		}
 	}
 	allowedImages = append(allowedImages, q.sourceURLs...)
 	for _, line := range append(v1.MergeLines(q.request.History, q.recalled), q.request.Ask) {
@@ -144,11 +146,13 @@ func (s *session) formatDelivery(q *question, answer, summary string) []string {
 	if q.newTrader {
 		receipts = append(receipts, receipt{"Your paper league account starts with $10,000 in play money.", "$10,000"})
 	}
+	if answer != "" || summary != "" {
+		for _, link := range q.marketCredits {
+			receipts = append(receipts, receipt{link, link})
+		}
+	}
 	for _, notice := range q.tradeRiskNotices {
 		receipts = append(receipts, receipt{notice, notice})
-	}
-	if q.marketCredit != "" && (answer != "" || summary != "") {
-		receipts = append(receipts, receipt{q.marketCredit, q.marketCredit})
 	}
 	if q.gameNumber != 0 {
 		receipts = append(receipts, receipt{gameQueueReceipt(q.gameNumber), fmt.Sprintf("#%d", q.gameNumber)})

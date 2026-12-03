@@ -3,6 +3,7 @@ package trading
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -71,6 +72,49 @@ func (f *fixture) applyAt(at time.Time, asset string, usd int64) {
 		f.t.Fatal(err)
 	}
 }
+func TestPlacementFeedBeforeFillAndOnRetry(t *testing.T) {
+	for _, tc := range []struct{ asset, op, side, source string }{
+		{"MSFT", "open", "long", TradegateSource}, {"Nokia", "open", "short", StockSource},
+		{"BTC", "open", "long", CryptoSource}, {"ETH", "bet", "down", KrakenSource + "/eth-usd"},
+	} {
+		t.Run(tc.asset, func(t *testing.T) {
+			f := gameFixture(t)
+			args := []string{"asset", tc.asset, "side", tc.side, "stake", "100"}
+			check := func(r map[string]any, source string) {
+				t.Helper()
+				want := []any{source}
+				got, _ := r["source_urls"].([]any)
+				if r["status"] != "ok" || !slices.Equal(got, want) || r["data"].(map[string]any)["price_source"] != source {
+					t.Fatal(r)
+				}
+			}
+			check(f.act("place", "Player", tc.op, args...), tc.source)
+			portfolio := f.act("inspect", "Player", "portfolio")
+			pos := portfolio["data"].(map[string]any)["positions"].([]any)[0].(map[string]any)
+			if pos["price_source"] != tc.source || pos["status"] != "pending" || !slices.Equal(portfolio["source_urls"].([]any), []any{tc.source}) {
+				t.Fatal(portfolio)
+			}
+			// The production receipt for an earlier placement had the provider
+			// URL only in data. Replaying it must not reserve a second stake.
+			if _, err := f.DB.Exec("UPDATE paper_receipts SET result=json_remove(result,'$.source_urls')"); err != nil {
+				t.Fatal(err)
+			}
+			check(f.act("place", "Player", tc.op, args...), tc.source)
+			if _, err := f.DB.Exec("UPDATE paper_receipts SET result=json_remove(result,'$.data.price_source')"); err != nil {
+				t.Fatal(err)
+			}
+			legacy := tc.source
+			if tc.op == "bet" {
+				legacy = CryptoSource
+			}
+			check(f.act("place", "Player", tc.op, args...), legacy)
+			if balance := f.success("after", "Player", "portfolio"); balance["available_usd"] != "9900.00" || balance["total_positions"] != float64(1) {
+				t.Fatal(balance)
+			}
+		})
+	}
+}
+
 func TestQuickBetAccounting(t *testing.T) {
 	for _, tc := range []struct {
 		name, side string
