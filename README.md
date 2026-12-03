@@ -2,7 +2,7 @@
 
 ![A green-screen terminal overlooking the water and a glowing radio tower in Åland.](docs/lolo-banner.webp)
 
-Lolo is an AI bot for IRC that you can run yourself. If someone posted a link yesterday and you can’t remember who, ask Lolo. It can find the link in your channel’s history, read the page and answer questions about it.
+Lolo is an AI bot for IRC that you can run yourself. If someone posted a link yesterday and you can’t remember who, ask Lolo. It can find the link in your channel’s history, read the page and answer questions about it. You can keep asking follow-up questions. If Lolo skips a public mention during a flood or rapid reply loop, you can ask why. [Automatic reply protection](docs/operator-guide.md#automatic-reply-protection)
 
 **Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.0.0 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
 

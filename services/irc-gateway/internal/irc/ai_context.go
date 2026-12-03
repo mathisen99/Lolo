@@ -48,8 +48,16 @@ func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger boo
 		s.skipped(channel, nick, "Ignored speaker")
 		mention = false
 	}
-	if mention && !s.allowMention(channel, nick, mask, key, msg, now) {
-		return
+	var admission state.Admission
+	if mention {
+		var err error
+		admission, err = s.g.DB.AdmitMention(mask, key, msg, now)
+		if err != nil {
+			admission = state.Admission{Reason: "reply_protection_unavailable"}
+		}
+		if admission.Reason == "duplicate_message" {
+			return
+		}
 	}
 	if room.history == nil {
 		room.history = s.recentHistory(key, msg, now, stamp)
@@ -74,14 +82,18 @@ func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger boo
 	if s.remember(key, s.fold(nick), e.Tags["msgid"], stamp, line) && recap != "" {
 		s.sendMarket(recap)
 	}
+	room.history.Add(now, line)
 	if mention {
 		q := &question{key: key, mask: mask, explicitMasks: explicit, nick: nick, room: room, started: now, request: v1.Request{Participation: s.g.toolRequests != nil, ID: rand.Text(), Bot: s.nick, Channel: channel, Ask: line}}
+		if !admission.Allowed {
+			s.skipProtectedMention(q, admission)
+			return
+		}
 		s.activity(q, "question", "Asked Lolo", state.Event{Direction: "in", Body: text, Outcome: "received"})
 		if !s.enqueueQuestion(q) {
 			return
 		}
 	}
-	room.history.Add(now, line)
 	s.startQuestions()
 }
 func (s *session) billNewQuestion(q *question) error {
@@ -101,9 +113,7 @@ func (s *session) enqueueQuestion(q *question) bool {
 	}
 	if waiting && len(s.ai.queue) >= 12 {
 		if q.page == nil {
-			if err := s.g.DB.RecordBusyMention(q.request.ID, q.key, q.request.Ask.MessageID, q.started); err != nil {
-				s.activity(q, "context_warning", "Could not index declined mention", state.Event{Outcome: "storage_unavailable"})
-			}
+			s.indexDeclinedMention(q)
 		}
 		s.statusNotice(q, "queue_full")
 		s.activity(q, "busy", "Skipped because all 12 queue slots are occupied", state.Event{Level: "WARN", Outcome: "busy"})
@@ -143,6 +153,12 @@ func (s *session) enqueueQuestion(q *question) bool {
 	q.membersAtAsk = maps.Clone(s.members[q.key])
 	s.ai.queue = append(s.ai.queue, q)
 	return true
+}
+
+func (s *session) indexDeclinedMention(q *question) {
+	if err := s.g.DB.RecordDeclinedMention(q.request.ID, q.key, q.request.Ask.MessageID, q.started); err != nil {
+		s.activity(q, "context_warning", "Could not index declined mention", state.Event{Outcome: "storage_unavailable"})
+	}
 }
 
 func mentionGrants(text string, grants toolspec.Grants) toolspec.Grants {

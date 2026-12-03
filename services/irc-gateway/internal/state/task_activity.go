@@ -21,9 +21,9 @@ CREATE INDEX IF NOT EXISTS billing_room_time ON billing_requests(network,channel
 
 // Record only the identity of an already archived public mention. The memory
 // foreign key applies archive deletion and room and person scope on lookup.
-func (s *Store) RecordBusyMention(id, room, msg string, at time.Time) error {
+func (s *Store) RecordDeclinedMention(id, room, msg string, at time.Time) error {
 	_, err := s.Exec(`INSERT INTO rejected_mentions(request,memory_id,at)
- SELECT ?,id,? FROM memory WHERE network=? AND room=? AND msg=?`, id, at.UnixMilli(), s.Network, room, msg)
+ VALUES (?,(SELECT id FROM memory WHERE network=? AND room=? AND msg=?),?)`, id, s.Network, room, msg, at.UnixMilli())
 	return err
 }
 

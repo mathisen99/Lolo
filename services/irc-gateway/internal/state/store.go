@@ -291,7 +291,7 @@ func (s *Store) Prune(now time.Time) error {
 			return err
 		}
 	}
-	if _, err := s.Exec("DELETE FROM guard_exchanges WHERE replied<?", now.Add(-slowLoopWindow).UnixMilli()); err != nil {
+	if _, err := s.Exec("DELETE FROM guard_exchanges WHERE replied<?", now.Add(-loopWindow).UnixMilli()); err != nil {
 		return err
 	}
 	if _, err := s.Exec("DELETE FROM guard_turns WHERE replied<?", now.AddDate(0, 0, -7).UnixMilli()); err != nil {

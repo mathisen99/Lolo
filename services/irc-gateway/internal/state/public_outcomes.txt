@@ -24,6 +24,7 @@ busy
 cancelled
 capture_failed
 capture_too_large
+channel_burst
 channel_unavailable
 command_failed
 completed
@@ -189,6 +190,8 @@ quota_unavailable
 range_not_supported
 range_out_of_bounds
 ranking_unverified
+rapid_mentions
+rapid_replies
 receipt_unconfirmed
 received
 recipient_already_decided
@@ -198,6 +201,7 @@ rejected
 reminder_unavailable
 render_timeout
 render_unavailable
+reply_protection_unavailable
 report_not_found
 request_unavailable
 requested_transcript_language_unavailable

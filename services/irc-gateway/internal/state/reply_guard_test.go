@@ -37,7 +37,7 @@ func TestReplyLoopSurvivesRestartAndSilentlyExpires(t *testing.T) {
 		if a := admit(id, ts); a.Allowed || a.Tripped {
 			t.Fatal("duplicate", a)
 		}
-		if err = s.DeliveredTo(mask, room, id, ts.Add(time.Second)); err != nil {
+		if err = s.DeliveredTo(mask, room, id, ts.Add(time.Minute-rapidFollowup)); err != nil {
 			t.Fatal(err)
 		}
 		if err = s.DeliveredTo(mask, room, id, ts.Add(2*time.Second)); err != nil {
@@ -50,7 +50,7 @@ func TestReplyLoopSurvivesRestartAndSilentlyExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	tripped := now.Add(6 * time.Minute)
-	if a := admit("trip", tripped); a.Allowed || !a.Tripped || a.Reason != "reciprocal_replies" || a.Pairs != 6 || a.Span != 6*time.Minute-time.Second {
+	if a := admit("trip", tripped); a.Allowed || !a.Tripped || a.Reason != "rapid_replies" || a.Pairs != 6 || a.Span != 5*time.Minute+rapidFollowup {
 		t.Fatal(a)
 	}
 	a, err := s.AdmitMention(mask, "#other", "cross", tripped.Add(29*time.Minute))
@@ -78,7 +78,7 @@ func TestMentionBurstModeratorAndRoomScopes(t *testing.T) {
 	mask := "speaker!a@host"
 	for i := 0; i <= burstPerMinute; i++ {
 		a, e := s.AdmitMention(mask, fmt.Sprintf("#r%d", i), fmt.Sprint(i), now)
-		if e != nil || a.Allowed != (i < burstPerMinute) || i == burstPerMinute && a.Reason != "mention_burst" {
+		if e != nil || a.Allowed != (i < burstPerMinute) || i == burstPerMinute && a.Reason != "rapid_mentions" {
 			t.Fatal(i, a, e)
 		}
 	}
@@ -110,7 +110,7 @@ func TestMentionBurstModeratorAndRoomScopes(t *testing.T) {
 	}
 }
 
-func TestTwelvePairsWithinHalfAnHour(t *testing.T) {
+func TestSustainedConversationHasNoQuestionLimit(t *testing.T) {
 	s, err := Open(t.TempDir(), "net", "run", "#test-room")
 	if err != nil {
 		t.Fatal(err)
@@ -118,17 +118,15 @@ func TestTwelvePairsWithinHalfAnHour(t *testing.T) {
 	defer s.Close()
 	now := time.Now()
 	mask := "relay!u@host"
-	for i := 0; i <= 12; i++ {
-		at := now.Add(time.Duration(i) * 2 * time.Minute)
+	for i := 0; i < 120; i++ {
+		at := now.Add(time.Duration(i) * 20 * time.Second)
 		id := fmt.Sprint(i)
 		a, e := s.AdmitMention(mask, "#room", id, at)
-		if e != nil || a.Allowed != (i < 12) || i == 12 && (a.Reason != "reciprocal_replies" || a.Pairs != 12 || a.Span != 24*time.Minute-time.Second) {
+		if e != nil || !a.Allowed {
 			t.Fatal(i, a, e)
 		}
-		if a.Allowed {
-			if e = s.DeliveredTo(mask, "#room", id, at.Add(time.Second)); e != nil {
-				t.Fatal(e)
-			}
+		if e = s.DeliveredTo(mask, "#room", id, at.Add(5*time.Second)); e != nil {
+			t.Fatal(e)
 		}
 	}
 }
@@ -148,7 +146,7 @@ func TestOwnerReciprocalPauseAndFloodProtection(t *testing.T) {
 	}
 	for _, mask := range []string{owner, other} {
 		subject := "user/" + s.MemoryPerson("reply-protection", mask)
-		if _, err = s.Exec("INSERT INTO guard_pauses VALUES(?,?,?,'reciprocal_replies',?)", s.Network, subject, "tester", now.Add(actorQuiet).UnixMilli()); err != nil {
+		if _, err = s.Exec("INSERT INTO guard_pauses VALUES(?,?,?,'rapid_replies',?)", s.Network, subject, "tester", now.Add(actorQuiet).UnixMilli()); err != nil {
 			t.Fatal(err)
 		}
 		paused, err := s.ReplyPaused(mask, room, now)
@@ -163,13 +161,13 @@ func TestOwnerReciprocalPauseAndFloodProtection(t *testing.T) {
 		t.Fatal(a, err)
 	}
 
-	// A conversation long enough to trip both reciprocal counters.
+	// Even an immediate follow-up chain is allowed for the verified owner.
 	for i := 0; i < 15; i++ {
 		at, id := now.Add(time.Duration(i)*time.Minute), fmt.Sprint(i)
 		if a, err := s.AdmitMention(owner, room, id, at); err != nil || !a.Allowed {
 			t.Fatal(i, a, err)
 		}
-		if err := s.DeliveredTo(owner, room, id, at.Add(time.Second)); err != nil {
+		if err := s.DeliveredTo(owner, room, id, at.Add(time.Minute-time.Second)); err != nil {
 			t.Fatal(err)
 		}
 		if a, err := s.AdmitMention(owner, room, id, at.Add(2*time.Second)); err != nil || a.Reason != "duplicate_message" {
@@ -179,7 +177,7 @@ func TestOwnerReciprocalPauseAndFloodProtection(t *testing.T) {
 	at := now.Add(time.Hour)
 	for i := 0; i <= burstPerMinute; i++ {
 		a, err := s.AdmitMention(owner, room, fmt.Sprintf("burst%d", i), at)
-		if err != nil || a.Allowed != (i < burstPerMinute) || (i == burstPerMinute && a.Reason != "mention_burst") {
+		if err != nil || a.Allowed != (i < burstPerMinute) || (i == burstPerMinute && a.Reason != "rapid_mentions") {
 			t.Fatal(i, a, err)
 		}
 	}
@@ -203,12 +201,12 @@ func TestReciprocalChainEndsBetweenConversations(t *testing.T) {
 			if err != nil || !a.Allowed {
 				t.Fatal(interrupted, i, a, err)
 			}
-			if err := s.DeliveredTo(mask, room, id, now.Add(time.Second)); err != nil {
+			if err := s.DeliveredTo(mask, room, id, now.Add(2*time.Minute-time.Second)); err != nil {
 				t.Fatal(err)
 			}
 			if interrupted {
 				line := v1.Line{MessageID: id, Speaker: "Other", Person: s.MemoryPerson(room, "other!u@host"), Text: "Another conversation"}
-				if err := s.Remember(room, "other", "", now.Add(2*time.Second), line); err != nil {
+				if err := s.Remember(room, "other", "", now.Add(2*time.Minute-time.Millisecond), line); err != nil {
 					t.Fatal(err)
 				}
 				now = now.Add(2 * time.Minute)
@@ -271,7 +269,7 @@ func TestLoopRequiresAlternatingDistinctReplies(t *testing.T) {
 				now := start.Add(time.Duration(i) * time.Minute)
 				id := fmt.Sprint(i)
 				if i%3 == 0 && test == "extra delivery" {
-					if err := s.DeliveredTo(mask, room, "extra"+id, now.Add(-time.Second)); err != nil {
+					if err := s.DeliveredTo(mask, room, "extra"+id, now.Add(-time.Millisecond)); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -283,7 +281,7 @@ func TestLoopRequiresAlternatingDistinctReplies(t *testing.T) {
 						t.Fatal(i, a, err)
 					}
 				}
-				if err := s.DeliveredTo(mask, room, id, now.Add(2*time.Second)); err != nil {
+				if err := s.DeliveredTo(mask, room, id, now.Add(time.Minute-time.Second)); err != nil {
 					t.Fatal(err)
 				}
 			}

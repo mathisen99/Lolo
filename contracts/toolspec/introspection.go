@@ -14,7 +14,7 @@ var Source = Definition{
 
 var TaskActivity = Definition{
 	Name: "task_activity", Gateway: true, Minimum: Normal,
-	Description: "Find requests in this channel over the last seven days through the time of this lookup. Lists request IDs and times. Inspect returns recorded tool starts by name, sanitized outcomes, provider usage, and a chronological page of activity. Log gaps and unrecognized reasons are possible. Channel scope includes other speakers' public mentions and publicly answered requests. New mentions queue behind the active answer in the same channel and the asker must stay present for delivery.",
+	Description: "Find requests in this channel over the last seven days through the time of this lookup. Lists request IDs and times. Inspect returns recorded tool starts by name, sanitized outcomes, provider usage, and a chronological page of activity. Public mentions skipped by reply protection include the reason even after the pause expires. Log gaps and unrecognized reasons are possible. Channel scope includes other speakers' public mentions and publicly answered requests. New mentions queue behind the active answer in the same channel and the asker must stay present for delivery.",
 	Fields: map[string]string{
 		"view":      "List matching requests or inspect one request.",
 		"scope":     "Own requests in this room, or visible requests in this room.",

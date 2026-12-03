@@ -8,45 +8,44 @@ import (
 )
 
 // Trip silently, including cancelling replies already queued for that audience.
-func (s *session) allowMention(channel, nick, mask, room, msg string, now time.Time) bool {
-	decision, err := s.g.DB.AdmitMention(mask, room, msg, now)
-	if err != nil {
-		s.skipped(channel, nick, "Reply protection unavailable")
-		return false
-	}
-	if decision.Allowed {
-		return true
+func (s *session) skipProtectedMention(mention *question, decision state.Admission) {
+	s.indexDeclinedMention(mention)
+	summary := "Skipped mention during an automatic reply pause"
+	if decision.Reason == "reply_protection_unavailable" {
+		summary = "Reply protection unavailable"
 	}
 	if decision.Tripped {
-		summary := "Automatic reply pause · " + decision.Reason
+		summary = "Automatic reply pause · " + decision.Reason
 		if decision.Pairs > 0 {
 			summary += fmt.Sprintf(" · %d follow-ups in %s", decision.Pairs, decision.Span.Round(time.Second))
 		}
-		s.skipped(channel, nick, summary)
-		matches := func(q *question) bool {
-			if decision.Room {
-				return q.key == room
-			}
-			return q.mask == mask || q.recipientMask == mask
+	}
+	s.activity(mention, "skipped", summary, state.Event{Outcome: decision.Reason, Direction: "in"})
+	if !decision.Tripped {
+		return
+	}
+	matches := func(q *question) bool {
+		if decision.Room {
+			return q.key == mention.key
 		}
-		kept := s.ai.queue[:0]
-		for _, q := range s.ai.queue {
-			if matches(q) {
-				s.cancelActivity(q, "Reply protection stopped queued work")
-			} else {
-				kept = append(kept, q)
-			}
-		}
-		clear(s.ai.queue[len(kept):])
-		s.ai.queue = kept
-		for key, q := range s.ai.active {
-			if matches(q) {
-				s.cancelActivity(q, "Reply protection stopped active work")
-				delete(s.ai.active, key)
-			}
+		return q.mask == mention.mask || q.recipientMask == mention.mask
+	}
+	kept := s.ai.queue[:0]
+	for _, q := range s.ai.queue {
+		if matches(q) {
+			s.cancelActivity(q, "Reply protection stopped queued work")
+		} else {
+			kept = append(kept, q)
 		}
 	}
-	return false
+	clear(s.ai.queue[len(kept):])
+	s.ai.queue = kept
+	for key, q := range s.ai.active {
+		if matches(q) {
+			s.cancelActivity(q, "Reply protection stopped active work")
+			delete(s.ai.active, key)
+		}
+	}
 }
 func (s *session) recordDelivery(q *question, mask string) {
 	if err := s.g.DB.DeliveredTo(mask, q.key, q.request.ID, time.Now()); err != nil {

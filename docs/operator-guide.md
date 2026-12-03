@@ -171,7 +171,13 @@ The same tool can run offline diagnostics, send one ICMP ping, or run a named Ba
 
 ## Automatic reply protection
 
-The gateway checks channel mentions before billing or sending any reply. A loop pause requires six distinct Lolo answers followed by six mentions from the same identity in the same channel within ten minutes, or twelve such pairs within thirty minutes. A gap of more than ten minutes, another speaker between exchanges, or successive messages without an intervening reply breaks the chain. A loop pause expires thirty minutes after it trips. Unanswered retries do not extend it. The verified owner is exempt from reciprocal-loop detection. Mention bursts, channel floods and duplicate detection still apply. Progress and multi-line replies count as one exchange. A verified identity can start twelve mentions per minute and twenty-four per fifteen minutes across channels. Further mentions pause replies until thirty minutes of quiet. A separate burst of more than 24 mentions in one channel in two minutes pauses that channel for two minutes. Other channels can continue. The dashboard records each trip with the number and elapsed time of the exchanges that triggered a loop pause. Moderators can ask Lolo to list automatic reply pauses or clear one for a current nick. Permanent bot ignores remain a separate moderation decision.
+People can keep asking follow-up questions for as long as the conversation lasts. Flood protection pauses an identity on its 13th mention in a rolling minute, across channels, until it has been quiet for 30 minutes. A channel receiving more than 24 mentions in two minutes pauses for two minutes.
+
+For automated reply loops, the gateway checks how quickly the speaker returns after a delivered answer. Six consecutive follow-ups from the same identity in the same room, each arriving within two seconds of Lolo’s reply and all within ten minutes, trigger a 30-minute pause. A slower response, an intervening speaker, or a break in the alternating turns breaks the chain. Progress and multi-line answers count as at most one delivered reply. The verified owner is exempt from this loop check.
+
+Eligible public mentions received during a pause stay in channel history. `task_activity` reports why each was skipped, including after the pause expires. A skipped mention starts no model work and produces no IRC reply. Moderators can list active pauses or clear a user’s pause.
+
+For example, ask `Lolo, why did you skip my question earlier today?` to look up its recorded outcome.
 
 ## Model selection and research agents
 

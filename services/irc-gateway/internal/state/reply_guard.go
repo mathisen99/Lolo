@@ -28,11 +28,11 @@ CREATE TABLE IF NOT EXISTS guard_exchanges (
 CREATE INDEX IF NOT EXISTS guard_exchange_order ON guard_exchanges(network,person,room,id);
 CREATE INDEX IF NOT EXISTS guard_exchange_expiry ON guard_exchanges(replied);`
 
-const fastLoopWindow = 10 * time.Minute
-const slowLoopWindow = 30 * time.Minute
+const loopWindow = 10 * time.Minute
+const rapidFollowup = 2 * time.Second
+const loopPairs = 6
 
 const burstPerMinute = 12
-const burstPerQuarterHour = 24
 const actorQuiet = 30 * time.Minute
 const roomQuiet = 2 * time.Minute
 
@@ -57,7 +57,8 @@ func (s *Store) ownerGuardSubject(db queryer) (string, error) {
 	return "user/" + s.MemoryPerson("reply-protection", mask), nil
 }
 
-const activeGuardPause = `network=? AND until_ms>? AND NOT (subject=? AND reason='reciprocal_replies')`
+// Pauses from older gateways could trip on ordinary conversation volume.
+const activeGuardPause = `network=? AND until_ms>? AND reason IN ('rapid_replies','rapid_mentions','channel_burst') AND NOT (subject=? AND reason='rapid_replies')`
 
 func (s *Store) AdmitMention(mask, room, msg string, now time.Time) (Admission, error) {
 	tx, err := s.Begin()
@@ -69,7 +70,8 @@ func (s *Store) AdmitMention(mask, room, msg string, now time.Time) (Admission, 
 	actor, channel := "user/"+person, "room/"+room
 	at := now.UnixMilli()
 	var existing bool
-	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM guard_intake WHERE network=? AND room=? AND msg=?)", s.Network, room, msg).Scan(&existing); err != nil {
+	if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM guard_intake WHERE network=?1 AND room=?2 AND msg=?3
+		UNION ALL SELECT 1 FROM memory WHERE network=?1 AND room=?2 AND msg=?3)`, s.Network, room, msg).Scan(&existing); err != nil {
 		return Admission{}, err
 	}
 	if existing {
@@ -82,7 +84,7 @@ func (s *Store) AdmitMention(mask, room, msg string, now time.Time) (Admission, 
 	var subject, reason string
 	err = tx.QueryRow("SELECT subject,reason FROM guard_pauses WHERE "+activeGuardPause+" AND subject IN (?,?) ORDER BY subject DESC LIMIT 1", s.Network, at, owner, actor, channel).Scan(&subject, &reason)
 	if err == nil {
-		if subject == actor && reason == "mention_burst" {
+		if subject == actor && reason == "rapid_mentions" {
 			if _, err = tx.Exec("UPDATE guard_pauses SET until_ms=? WHERE network=? AND subject=?", now.Add(actorQuiet).UnixMilli(), s.Network, actor); err != nil {
 				return Admission{}, err
 			}
@@ -92,8 +94,8 @@ func (s *Store) AdmitMention(mask, room, msg string, now time.Time) (Admission, 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Admission{}, err
 	}
-	var minute, quarter, roomCount int
-	err = tx.QueryRow("SELECT count(CASE WHEN at>? THEN 1 END),count(*) FROM guard_intake WHERE network=? AND person=? AND at>?", now.Add(-time.Minute).UnixMilli(), s.Network, person, now.Add(-15*time.Minute).UnixMilli()).Scan(&minute, &quarter)
+	var minute, roomCount int
+	err = tx.QueryRow("SELECT count(*) FROM guard_intake WHERE network=? AND person=? AND at>?", s.Network, person, now.Add(-time.Minute).UnixMilli()).Scan(&minute)
 	if err != nil {
 		return Admission{}, err
 	}
@@ -110,9 +112,9 @@ func (s *Store) AdmitMention(mask, room, msg string, now time.Time) (Admission, 
 	}
 	switch {
 	case result.Pairs > 0:
-		reason = "reciprocal_replies"
-	case minute >= burstPerMinute || quarter >= burstPerQuarterHour:
-		reason = "mention_burst"
+		reason = "rapid_replies"
+	case minute >= burstPerMinute:
+		reason = "rapid_mentions"
 	case roomCount >= 24:
 		reason = "channel_burst"
 		result.Room = true
@@ -156,7 +158,7 @@ func (s *Store) advanceReciprocal(tx *sql.Tx, person, mask, room string, now tim
 		return 0, 0, err
 	}
 	at := now.UnixMilli()
-	if followed.Valid || replied < now.Add(-fastLoopWindow).UnixMilli() || replied > at {
+	if followed.Valid || replied < now.Add(-rapidFollowup).UnixMilli() || replied > at {
 		_, err = tx.Exec("UPDATE guard_exchanges SET followed=0 WHERE id=? AND followed IS NOT 0", id)
 		return 0, 0, err
 	}
@@ -164,32 +166,27 @@ func (s *Store) advanceReciprocal(tx *sql.Tx, person, mask, room string, now tim
 		return 0, 0, err
 	}
 
-	// Count whole pairs only, starting after the most recent other speaker and
-	// the most recent break. The fast and slow windows bound the entire chain.
-	slowStart := now.Add(-slowLoopWindow).UnixMilli()
+	// All of the last six deliveries must have immediate follow-ups, including
+	// exchanges recorded by an older gateway with a wider timing window.
+	start := now.Add(-loopWindow).UnixMilli()
 	var lastOther int64
 	err = tx.QueryRow(`SELECT COALESCE(MAX(at),0) FROM memory WHERE network=? AND room=?
-		AND at BETWEEN ? AND ? AND person NOT IN ('bot',?)`, s.Network, room, slowStart, at, s.MemoryPerson(room, mask)).Scan(&lastOther)
+		AND at BETWEEN ? AND ? AND person NOT IN ('bot',?)`, s.Network, room, start, at, s.MemoryPerson(room, mask)).Scan(&lastOther)
 	if err != nil {
 		return 0, 0, err
 	}
-	var fast, slow int
-	var firstFast, firstSlow sql.NullInt64
-	fastStart := now.Add(-fastLoopWindow).UnixMilli()
-	err = tx.QueryRow(`WITH chain AS (
-		SELECT id,replied,followed FROM guard_exchanges WHERE network=? AND person=? AND room=? AND replied BETWEEN ? AND ?
-	)
-	SELECT count(*) FILTER (WHERE replied>=?), min(replied) FILTER (WHERE replied>=?), count(*), min(replied)
-	FROM chain WHERE followed>0 AND id>(SELECT coalesce(max(id),0) FROM chain WHERE followed IS NULL OR followed=0)`,
-		s.Network, person, room, max(slowStart, lastOther+1), at, fastStart, fastStart).Scan(&fast, &firstFast, &slow, &firstSlow)
+	var pairs int
+	var first sql.NullInt64
+	err = tx.QueryRow(`SELECT count(*), min(replied) FROM (
+		SELECT replied,followed FROM guard_exchanges WHERE network=? AND person=? AND room=? AND replied BETWEEN ? AND ?
+		ORDER BY id DESC LIMIT ?
+	) WHERE followed BETWEEN replied AND replied+?`,
+		s.Network, person, room, max(start, lastOther+1), at, loopPairs, rapidFollowup.Milliseconds()).Scan(&pairs, &first)
 	if err != nil {
 		return 0, 0, err
 	}
-	if fast >= 6 {
-		return fast, time.Duration(at-firstFast.Int64) * time.Millisecond, nil
-	}
-	if slow >= 12 {
-		return slow, time.Duration(at-firstSlow.Int64) * time.Millisecond, nil
+	if pairs == loopPairs {
+		return pairs, time.Duration(at-first.Int64) * time.Millisecond, nil
 	}
 	return 0, 0, nil
 }
