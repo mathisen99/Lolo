@@ -14,6 +14,10 @@ import (
 )
 
 type session struct {
+	marketFinished            chan marketResult
+	marketRunning             int
+	sendingTrade              bool
+	nextTradeNotice           time.Time
 	newsRunning               int
 	newsFinished              chan newsResult
 	historyPending            []historyRead
@@ -51,7 +55,7 @@ type session struct {
 }
 
 func newSession(g *Gateway, w *wire, id string) *session {
-	return &session{newsFinished: make(chan newsResult), historyFinished: make(chan historyResult), readArchive: g.DB.Recall, feedFinished: make(chan feedCompletion), hostFinished: make(chan hostCompletion), hostShellSlots: make(chan struct{}, 2), hostJobSlot: make(chan struct{}, 1), enabled: map[string]bool{}, whois: map[string]*whoisPending{}, started: time.Now(), historyBatch: map[string]bool{}, g: g, w: w, id: id, nick: g.Config.Nick, mapping: "rfc1459", prefix: "~&@%+", info: map[string]*channelInfo{}, caps: map[string]string{}, members: map[string]map[string]string{}, pending: map[string]channelRequest{}}
+	return &session{marketFinished: make(chan marketResult), newsFinished: make(chan newsResult), historyFinished: make(chan historyResult), readArchive: g.DB.Recall, feedFinished: make(chan feedCompletion), hostFinished: make(chan hostCompletion), hostShellSlots: make(chan struct{}, 2), hostJobSlot: make(chan struct{}, 1), enabled: map[string]bool{}, whois: map[string]*whoisPending{}, started: time.Now(), historyBatch: map[string]bool{}, g: g, w: w, id: id, nick: g.Config.Nick, mapping: "rfc1459", prefix: "~&@%+", info: map[string]*channelInfo{}, caps: map[string]string{}, members: map[string]map[string]string{}, pending: map[string]channelRequest{}}
 }
 func (s *session) fold(v string) string { return addressing.Fold(v, s.mapping) }
 func (s *session) mask(e *girc.Event) (string, bool) {

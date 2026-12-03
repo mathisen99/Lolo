@@ -1,0 +1,246 @@
+package trading
+
+import (
+	"encoding/json"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"lolo.local/irc-gateway/internal/state"
+)
+
+var monday = time.Date(2026, 11, 30, 10, 0, 1, 0, time.UTC)
+
+type fixture struct {
+	*Service
+	t     *testing.T
+	nowAt time.Time
+}
+
+func gameFixture(t *testing.T) *fixture {
+	t.Helper()
+	db, err := state.Open(t.TempDir(), "one", "test", "#room")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	f := &fixture{New(db, "test"), t, monday}
+	f.Service.now = func() time.Time { return f.nowAt }
+	return f
+}
+func (f *fixture) act(request, who, op string, fields ...string) map[string]any {
+	f.t.Helper()
+	args := map[string]string{"action": op}
+	for i := 0; i < len(fields); i += 2 {
+		args[fields[i]] = fields[i+1]
+	}
+	r, err := f.Trade(f.t.Context(), "#room", who, who, request, args, f.nowAt, true)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	b, _ := json.Marshal(r)
+	var out map[string]any
+	json.Unmarshal(b, &out)
+	return out
+}
+func (f *fixture) success(request, who, op string, fields ...string) map[string]any {
+	f.t.Helper()
+	r := f.act(request, who, op, fields...)
+	if r["status"] != "ok" {
+		f.t.Fatal(r)
+	}
+	d, _ := r["data"].(map[string]any)
+	return d
+}
+func (f *fixture) applyAt(at time.Time, asset string, usd int64) {
+	f.t.Helper()
+	f.nowAt = at
+	t := Tick{Asset: asset, At: at, Price: Price(usd * 100000000), Venue: "Live Coin Watch", Currency: "USD"}
+	if i, _ := resolve(asset); i.ISIN != "" {
+		t.Asset, t.Venue, t.Currency = i.ISIN, i.Venue, i.Currency
+	}
+	if err := f.apply(f.t.Context(), []Tick{t}, at, "", true); err != nil {
+		f.t.Fatal(err)
+	}
+}
+func TestQuickBetAccounting(t *testing.T) {
+	for _, tc := range []struct {
+		name, side string
+		exit       int64
+		cash       string
+	}{{"up wins", "up", 101, "10050.00"}, {"down wins", "down", 99, "10050.00"}, {"loses", "down", 101, "9950.00"}, {"flat", "up", 100, "10000.00"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := gameFixture(t)
+			args := []string{"asset", "BTC", "side", tc.side, "stake", "50"}
+			entry := f.success("b", "A", "bet", args...)
+			again := f.success("b", "A", "bet", "asset", "Bitcoin", "stake", "50.00", "side", tc.side, "duration", "30s")
+			if entry["new_player"] != true || entry["starting_cash_usd"] != "10000.00" || entry["id"] != again["id"] {
+				t.Fatal("duplicate stake")
+			}
+			if v := f.success("v", "A", "portfolio"); v["available_usd"] != "9950.00" || v["equity_usd"] != "10000.00" {
+				t.Fatal(v)
+			}
+			start := monday.Truncate(slot).Add(slot)
+			f.applyAt(start, "BTC", 100)
+			// A gateway restart reloads the committed entry and stake.
+			f.Service = New(f.DB, "test")
+			f.Service.now = func() time.Time { return f.nowAt }
+			f.applyAt(start.Add(30*time.Second), "BTC", tc.exit)
+			f.applyAt(start.Add(30*time.Second), "BTC", tc.exit)
+			if v := f.success("p", "A", "portfolio"); v["available_usd"] != tc.cash {
+				t.Fatal(v)
+			}
+			var count int
+			if e := f.DB.QueryRow("SELECT count(*) FROM paper_notices").Scan(&count); e != nil || count != 1 {
+				t.Fatal(count, e)
+			}
+		})
+	}
+}
+func TestMissingQuickSampleAndBoundaries(t *testing.T) {
+	for _, missEntry := range []bool{false, true} {
+		f := gameFixture(t)
+		f.success("a", "A", "join")
+		f.success("b", "A", "bet", "asset", "BTC", "stake", "100", "side", "up")
+		start := monday.Truncate(slot).Add(slot)
+		if !missEntry {
+			f.applyAt(start, "BTC", 100)
+		}
+		f.applyAt(start.Add(40*time.Second), "BTC", 150)
+		if v := f.success("p", "A", "portfolio"); v["available_usd"] != "10000.00" {
+			t.Fatal(v)
+		}
+	}
+	f := gameFixture(t)
+	f.success("a", "A", "join")
+	for _, a := range [][]string{{"stake", "1001", "side", "up", "asset", "BTC"}, {"stake", "50", "side", "up", "asset", "NOKIA"}, {"stake", "5", "side", "long", "asset", "BTC"}, {"stake", "0.001", "side", "up", "asset", "BTC"}, {"stake", "50", "side", "up", "asset", "BTC", "duration", "10s"}} {
+		if r := f.act("bad", "A", "bet", a...); r["status"] == "ok" {
+			t.Fatal(a)
+		}
+	}
+}
+func TestDelayedStockStopsAndSplits(t *testing.T) {
+	f := gameFixture(t)
+	f.success("j", "A", "join")
+	r := f.success("o", "A", "open", "asset", "Nokia", "stake", "500", "side", "short", "stop", "3%", "duration", "4h")
+	if r["stock_delay_minutes"] != float64(15) {
+		t.Fatal(r)
+	}
+	f.applyAt(monday.Add(-time.Second), "NOKIA", 1)
+	f.applyAt(monday.Add(time.Second), "NOKIA", 100)
+	change := monday.Add(40 * time.Minute)
+	f.nowAt = change
+	f.success("s", "A", "stop", "id", "1", "stop", "5%")
+	// The older, already executed trade must still be evaluated with the original stop.
+	f.applyAt(change.Add(-time.Minute), "NOKIA", 104)
+	if v := f.success("p", "A", "portfolio"); v["available_usd"] != "9980.00" {
+		t.Fatal(v)
+	}
+	f.nowAt = monday
+	f.success("o2", "A", "open", "asset", "KONE", "stake", "1000", "side", "long", "stop", "10%")
+	f.applyAt(monday.Add(time.Second), "KNEBV", 100)
+	f.splits, _ = ParseSplits("KNEBV,2026-12-01,2,1")
+	next := monday.AddDate(0, 0, 1)
+	f.applyAt(next, "KNEBV", 50)
+	f.success("c", "A", "close", "id", "2")
+	f.applyAt(next.Add(time.Second), "KNEBV", 55)
+	if v := f.success("p", "A", "portfolio"); v["available_usd"] != "10080.00" {
+		t.Fatal(v)
+	}
+	log, err := f.DB.TaskLog(t.Context(), state.TaskRef{ID: "c"}, "#room", 0, f.nowAt.Add(time.Second))
+	if err != nil || len(log.Events) != 1 || log.Events[0].Status != "trade_closed" {
+		t.Fatal(log, err)
+	}
+}
+func TestWeeklyLeagueAndIdentity(t *testing.T) {
+	f := gameFixture(t)
+	f.success("join", "A", "join")
+	f.success("join", "B", "join")
+	f.success("o", "A", "open", "asset", "BTC", "stake", "500", "side", "long", "duration", "1h")
+	if r := f.act("x", "B", "close", "id", "1"); r["status"] != "game_position_unavailable" {
+		t.Fatal(r)
+	}
+	r, e := f.Trade(t.Context(), "#other", "A", "A", "x", map[string]string{"action": "portfolio"}, monday, true)
+	if e != nil || r.Status != "ok" || r.Data.(map[string]any)["new_player"] != true {
+		t.Fatal(r, e)
+	}
+	f.applyAt(monday.Add(slot), "BTC", 100)
+	f.applyAt(monday.Add(slot+time.Hour), "BTC", 110)
+	if v := f.success("v", "A", "portfolio"); v["available_usd"] != "10050.00" {
+		t.Fatal(v)
+	}
+	if e = f.rollover(t.Context(), monday.AddDate(0, 0, 7)); e != nil {
+		t.Fatal(e)
+	}
+	f.nowAt = monday.AddDate(0, 0, 7)
+	if v := f.success("v2", "A", "portfolio"); v["available_usd"] != "10000.00" {
+		t.Fatal(v)
+	}
+	b := f.act("rank", "A", "standings", "week", "previous")["data"].([]any)
+	if b[0].(map[string]any)["Nick"] != "A" {
+		t.Fatal(b)
+	}
+}
+func TestConcurrentReservationsAndBankruptcy(t *testing.T) {
+	f := gameFixture(t)
+	var wg sync.WaitGroup
+	statuses := make(chan string, 2)
+	for n := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r, err := f.Trade(t.Context(), "#room", "A", "A", fmt.Sprint(n), map[string]string{"action": "open", "asset": "BTC", "stake": "10000", "side": "short"}, monday, true)
+			if err != nil {
+				t.Error(err)
+			}
+			statuses <- r.Status
+		}()
+	}
+	wg.Wait()
+	close(statuses)
+	n := 0
+	for st := range statuses {
+		if st == "ok" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatal(n)
+	}
+	f.applyAt(monday.Add(slot), "BTC", 100)
+	f.applyAt(monday.Add(2*slot), "BTC", 210)
+	f.success("practice", "A", "practice")
+	if v := f.success("p", "A", "portfolio"); v["practice"] != true || v["available_usd"] != "10000.00" || v["room_rank"] != float64(0) {
+		t.Fatal(v)
+	}
+}
+
+func TestFirstGameActionAndReadOnlyInspection(t *testing.T) {
+	f := gameFixture(t)
+	for _, op := range []string{"rules", "portfolio", "standings", "history"} {
+		view := map[string]string{"action": op}
+		if _, err := f.Trade(t.Context(), "#room", op, op, "inspect", view, monday, false); err != nil {
+			t.Fatal(err)
+		}
+		r := f.success("first", op, op)
+		if r["new_player"] != true || r["starting_cash_usd"] != "10000.00" {
+			t.Fatal(op, r)
+		}
+		if r := f.success("second", op, "portfolio"); r["new_player"] != nil || r["available_usd"] != "10000.00" {
+			t.Fatal(r)
+		}
+	}
+	if r := f.act("overspend", "C", "bet", "asset", "BTC", "side", "up", "stake", "20000"); r["status"] != "game_insufficient_cash" || r["data"].(map[string]any)["new_player"] != true {
+		t.Fatal(r)
+	}
+	if r := f.success("ok", "C", "portfolio"); r["new_player"] != nil || r["available_usd"] != "10000.00" {
+		t.Fatal(r)
+	}
+	if r := f.act("bad", "B", "bet", "asset", "BTC", "side", "up", "stake", "junk"); r["status"] != "invalid_arguments" {
+		t.Fatal(r)
+	}
+	if r := f.success("valid", "B", "bet", "asset", "BTC", "side", "up", "stake", "100"); r["new_player"] != true || r["available_usd"] != "9900.00" {
+		t.Fatal(r)
+	}
+}

@@ -64,6 +64,7 @@ For prebuilt packages, the installed units use binaries in `/usr/bin` and the wo
 | YouTube search, video and channel details, playlists and comments | Set `YOUTUBE_API_KEY` to a Google API key for the YouTube Data API v3. Public captions work without this key. [Google setup guide](https://developers.google.com/youtube/data/getting-started) |
 | Browser-backed page reads, screenshots and PDFs | Set `BROWSERBASE_API_KEY` with the key from your [Browserbase settings](https://www.browserbase.com/settings). |
 | Publishing and revising interactive pages, sharing playable Scrimshaw scores and publishing browser games | Ask Mathisen for the publishing features you want on your Botbin account. Set `BOTBIN_PAGE_KEY` to the key he issues and use a `BOTBIN_TOKEN` from the same account. [Botbin’s Lolo setup](https://botbin.net/how-to-use#lolo-publishing) |
+| Crypto prices and paper trading | Set `LIVECOINWATCH_API_KEY` in the gateway environment. Each independent gateway needs its own free API budget. Nordic stock prices come from Nasdaq’s public trade reports. [Live Coin Watch API](https://www.livecoinwatch.com/tools/api) |
 | Suno songs | Run `lolo-suno` from a package install or `./bin/lolo-suno` from a source build and sign in to the Suno account you want Lolo to use. |
 | Browser game builds and sound effects | Sign in to the local Codex CLI for game builds. Add `ELEVENLABS_API_KEY` if you want generated sound effects. [ElevenLabs API key setup](https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key) |
 
@@ -98,6 +99,8 @@ The optional systemd [user service](../deploy/systemd/lolo-worker.service) reads
 ### Conversation and memory
 
 Mention Lolo’s current nick in a joined channel. Reply tags identify the parent message when the reply also mentions Lolo. AI conversation starts with a channel mention. The optional private owner-verification message is described under Rizon setup. [IRCv3 replies](https://ircv3.net/specs/client-tags/reply)
+
+Lolo treats the current mention as the question to answer. Earlier messages help when someone refers back to a speaker, link or topic. A new question can start its own discussion in the same room.
 
 The gateway keeps 100 recent messages per channel in memory for 30 minutes and saves eligible public conversation in a separate SQLite table for 90 days. Speaker identities are tied to the channel and verified nick, ident and host. This includes public messages from ignored senders. Their mentions cannot start a request. Private messages, commands, replay and detected credentials are excluded. For discussion of a JOIN with possible channel-key parameters, Lolo can answer from the visible part of the message. Ambiguous parameters are withheld, and that mention can only use read-only tools.
 
@@ -150,6 +153,29 @@ For an older answer without recorded sources, it can look for corroboration and 
 On GPT-6.2 Sol, 30-minute cache breakpoints cover the reusable instructions and selected channel history. The current question and timestamp come last. The roster and topic are available through the channel state tool. The model requires 1,024 matching prefix tokens, so short conversations can legitimately show zero cache usage. The OpenAI usage event records cache reads (`cached`) and writes (`cache_write`) in tokens. [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
 
 Open [AI activity](http://127.0.0.1:8787/?component=ai) for the asker, channel, sanitized question, queue and worker activity, tool names and bounded activity details, result counts and lookup durations, Botbin decisions, failures, and the reply lines actually sent. Expand a request to follow its chronological timeline. **All events** opens the underlying gateway log. Public AI question and reply text is searchable for 24 hours. The usage event totals all model calls. Tool events carry the round, call ID and outcome. Operational metadata lasts seven days. Other public messages follow the existing channel trace setting. Private message bodies and credentials stay excluded.
+
+## Paper trading and market prices
+
+Start with any game action in a channel. Your first trade, bet or game inquiry opens your account with **$10,000 in play money** for that room. Lolo tells you about the starting balance and carries out the request in the same reply. You can ask about a quote, compare assets, or ask how a market moved without opening a game account. Lolo can use its existing research tools for related news.
+
+| What you want to do | One way to ask |
+| --- | --- |
+| Join the game | “Lolo, count me in for trading this week.” |
+| Play a quick round | “Lolo, $100 play money says Bitcoin will be higher in 30 seconds.” |
+| Open a position with an exit rule | “Lolo, short Nokia with $250 for two hours and a 3% stop loss.” |
+| Manage it later | “Lolo, change the stop on position #12 to 2%.” or “Lolo, close #12.” |
+| Check results | “Lolo, how much play money do I have available?” or “Who won last week?” |
+| Look something up | “Lolo, compare Bitcoin and Ether.” or “When did Nokia last trade, and at what price?” |
+
+**Quick rounds** are available on Bitcoin, Ether and Solana. Choose up or down and a stake up to $1,000. The default round lasts 30 seconds. One-minute and five-minute rounds are also available. All players share ten-second sampling boundaries. The next boundary after acceptance is the entry. A win returns twice the stake, a loss returns zero, and an unchanged price or missing boundary observation refunds the stake. Results appear in the originating channel.
+
+**Regular positions** are available on those three cryptocurrencies, Nokia and KONE B. A $200 long earns $20 on a 10% rise. A short earns the same on a 10% fall. Your maximum loss is your stake. Choose a duration or leave it open until you close it or the week ends. A stop can be a percentage adverse move or an absolute price in the asset's quote currency. It executes at the first qualifying observed price, which can pass the stop level.
+
+**Stock prices** use Nasdaq Nordic public post-trade reports, delayed by about 15 minutes. A stock entry, exit or stop change uses a trade on the specified listing strictly after Lolo accepted the instruction. A timer begins at the fill and can expire while the exchange is closed, in which case settlement waits for the next eligible trade. Positions use the share's percentage change, so a euro-denominated quote still pays in play dollars. If the exchange archive rotates past a missing trading session, pending orders are refunded and open positions close at their last recorded mark. Stock history describes the available samples and their actual date range. [Nasdaq Nordic trade reports](https://tradereports.nasdaq.com/shares/trade-reports/post-trade)
+
+**Crypto prices** are gateway observations of Live Coin Watch's USD data. A quote can include market cap, rank, volume, and changes. Search also supports Nordic listings and cryptocurrency symbols beyond the five playable instruments. Open positions and stakes survive gateway restarts. [Live Coin Watch](https://www.livecoinwatch.com)
+
+The league closes every Monday at midnight in Europe/Mariehamn. Each room ranks players by play cash plus the marked value of unsettled positions. The highest equity wins and tied leaders share the crown. Each new week has a fresh $10,000 bankroll. A player with zero cash and no unsettled positions can start an unranked practice bankroll for the rest of the week.
 
 ## Reminders
 
@@ -369,6 +395,8 @@ GOWORK=off go mod verify
 To replay recipient selection, lookup recovery and commit-pinned source citations across the gateway and worker, set `LOLO_REPLAY_WORKER_SOURCE` to the absolute path of the worker module to test, then run `go test -count=1 -run 'Test(Worker|Source)BinaryChannelReplay$' ./services/irc-gateway/internal/irc` from the repository root. The fixture builds a temporary worker against a loopback model endpoint and uses a simulated IRC channel.
 
 To exercise news discovery, article citations and social watches through the normal channel path, set `LOLO_REPLAY_NEWS_WORKER_SOURCE` to the absolute path of the current worker module and run `go test -count=1 -run 'Test(News|SocialWatch)BinaryChannelReplay$' ./services/irc-gateway/internal/irc`. The replay uses a loopback model, embedding and article fixture. Run `go test -run '^$' -bench BenchmarkNewsSearch ./services/irc-gateway/internal/newsindex` to measure local retrieval over 2,000 fixture headlines.
+
+To replay market lookups, first-trade onboarding and channel activity, set `LOLO_REPLAY_TRADING_WORKER_SOURCE` to the absolute worker module path and run `go test -count=1 -run "^TestTradingBinaryChannelReplay$" ./services/irc-gateway/internal/irc` from the repository root. The fixture uses local market and model data.
 
 To check the contracts, gateway and worker together from the repository root, run `go test -race ./contracts/... ./services/irc-gateway/... ./services/ai-worker/...`.
 

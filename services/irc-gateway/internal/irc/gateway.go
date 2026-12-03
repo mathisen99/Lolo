@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lrstanley/girc"
@@ -20,10 +21,13 @@ import (
 	"lolo.local/irc-gateway/internal/control"
 	"lolo.local/irc-gateway/internal/feedwatch"
 	"lolo.local/irc-gateway/internal/state"
+	"lolo.local/irc-gateway/internal/trading"
 	"lolo.local/irc-gateway/internal/workerclient"
 )
 
 type Config struct {
+	CryptoKey                                              string
+	StockSplits                                            []trading.Split
 	NewsDaily                                              int64
 	MarketPerson                                           string
 	MarketDisabled                                         bool
@@ -39,6 +43,12 @@ func ConfigFromEnv() (Config, error) {
 	if err := configureMarket(&c); err != nil {
 		return c, err
 	}
+	c.CryptoKey = os.Getenv("LIVECOINWATCH_API_KEY")
+	splits, splitErr := trading.ParseSplits(os.Getenv("LOLO_STOCK_SPLITS"))
+	if splitErr != nil {
+		return c, splitErr
+	}
+	c.StockSplits = splits
 	c.NewsDaily = 16000
 	c.FeedInput, c.FeedOutput = 20000, 2000
 	for key, target := range map[string]*int64{"LOLO_NEWS_EMBED_TOKENS": &c.NewsDaily, "LOLO_FEED_DAILY_INPUT": &c.FeedInput, "LOLO_FEED_DAILY_OUTPUT": &c.FeedOutput} {
@@ -98,6 +108,8 @@ func ConfigFromEnv() (Config, error) {
 }
 
 type Gateway struct {
+	exchangeOnce  sync.Once
+	exchange      *trading.Service
 	started       time.Time
 	registrations int
 	toolRequests  chan lookup
@@ -145,6 +157,10 @@ func (g *Gateway) dial(ctx context.Context, id string) (net.Conn, error) {
 var errAuth = errors.New("bot authentication required or rejected")
 
 func (g *Gateway) Run(ctx context.Context) error {
+	marketCtx, stopMarket := context.WithCancel(ctx)
+	marketDone := make(chan struct{})
+	go func() { defer close(marketDone); g.marketService().Run(marketCtx) }()
+	defer func() { stopMarket(); <-marketDone }()
 	if worker, ok := g.Worker.(feedwatch.Worker); ok {
 		work, stop := context.WithCancel(ctx)
 		done := make(chan struct{})
@@ -254,6 +270,8 @@ func (g *Gateway) serve(parent context.Context, id string, conn net.Conn) error 
 			return nil
 		case done := <-s.historyFinished:
 			s.finishHistory(done)
+		case done := <-s.marketFinished:
+			s.finishMarket(done)
 		case done := <-s.newsFinished:
 			s.finishNews(done)
 		case done := <-s.feedFinished:
@@ -268,6 +286,9 @@ func (g *Gateway) serve(parent context.Context, id string, conn net.Conn) error 
 			s.tickAI(now)
 		case now := <-reminders.C:
 			s.probeUpstream(now)
+			if err := s.deliverTrades(ctx, now); err != nil {
+				g.log(id, "ERROR", "trade.delivery", "Could not deliver trade results")
+			}
 			if err := s.deliverReminder(ctx, now); err != nil {
 				g.log(id, "ERROR", "reminder.read", "Could not read pending reminders")
 			}
@@ -280,6 +301,8 @@ func (g *Gateway) serve(parent context.Context, id string, conn net.Conn) error 
 		case sent := <-w.aiSent:
 			if sent == "reminder" {
 				s.sendingReminder = 0
+			} else if sent == "trade-notice" {
+				s.sendingTrade = false
 			} else if sent == "game-notice" {
 				s.sendingGame = false
 			} else {

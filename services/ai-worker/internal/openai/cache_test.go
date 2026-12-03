@@ -32,8 +32,8 @@ func TestReuseHistoryAcrossMentions(t *testing.T) {
 	q.Facts.Members = []string{"Bob"}
 	q.ID = "new-id"
 	newer := build(q, "gpt-6.2-sol").Input.OfInputItemList[1].OfMessage.Content.OfInputItemContentList
-	end := len(old) - 2 // last history entry in the previous request
-	if len(newer) != len(old)+2 {
+	end := len(old) - 1 // last history entry in the previous request
+	if len(old) != 5 || len(newer) != len(old)+2 {
 		t.Fatal("expected two appended history entries")
 	}
 	for i := 0; i <= end; i++ {
@@ -50,7 +50,7 @@ func TestReuseHistoryAcrossMentions(t *testing.T) {
 			boundaries++
 		}
 	}
-	if boundaries != 3 || newer[len(newer)-1].OfInputText.PromptCacheBreakpoint.Mode != "" {
+	if boundaries != 3 {
 		t.Fatal("expected three history boundaries before the latest turn")
 	}
 	alternate, err := json.Marshal(build(q, "gpt-5.4"))

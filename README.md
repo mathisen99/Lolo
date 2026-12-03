@@ -15,6 +15,7 @@ I also built a private publishing API on Botbin for interactive pages and revisi
 - `Lolo, what did Mira say about backups last week?`
 - `Lolo, remind me to ask about the setlist next time I join.`
 - `Lolo, where in your code do you set the chat history limit?`
+- `Lolo, put $100 of play money on Bitcoin going up in the next 30 seconds.`
 
 ## What Lolo can do
 
@@ -25,6 +26,7 @@ What you can ask for depends on which services are connected and what your IRC r
 - [**Chat**](docs/operator-guide.md#conversation-and-memory). Ask what you missed, count mentions of a topic or have Lolo answer someone else’s question. It remembers your reply preferences. It can check the roster, topic, WHOIS, bot owner or time in another city.
 - [**Reminders and notes**](docs/operator-guide.md#reminders). Remind yourself or a friend at a set time, on a schedule or on their next join. Move or cancel a reminder, keep personal notes or share bookmarks the channel can look up later.
 - [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Admins can follow topics or public accounts on X and Bluesky. In Rizon’s `#robots`, Lolo can follow stylometer’s market reports with one line of ticker names, percentage moves and counts.
+- **Market prices and paper trading.** Builds from the current `main` branch let you ask for a quote, go long or short with a stop loss, or play a 30-second crypto round. Your first game action opens a $10,000 account for that channel. [Rules and playable assets](docs/operator-guide.md#paper-trading-and-market-prices)
 
 ### Looking things up
 
@@ -86,6 +88,8 @@ The pinned OpenAI Go client also honors SDK-level organization and project setti
 | `IRC_INITIAL_CHANNEL` | First channel for a new network. Set this or `IRC_ONLY_CHANNEL` on first launch. Later starts restore the network’s saved membership. |
 | `IRC_ONLY_CHANNEL` | Restricts the gateway to one allowed channel. Takes precedence over `IRC_INITIAL_CHANNEL` and supplies the channel for first launch. |
 | `IRC_PRIVATE_OWNER_CLAIM` | Defaults to false. True permits one-time private `VERIFY <code>` on an authenticated connection under the configured bot nick. |
+| `LIVECOINWATCH_API_KEY` | Gateway key for crypto lookups and simulated crypto trades. Use one free key per independent gateway budget. Nordic stock lookups use public delayed Nasdaq trade reports. [Live Coin Watch API](https://www.livecoinwatch.com/tools/api) |
+| `LOLO_STOCK_SPLITS` | Optional space-separated confirmed splits for playable shares. Each entry contains ticker, effective Helsinki date, new shares, old shares, separated by commas. |
 | `LOLO_STATE_DIR` | Primary gateway and dashboard state directory. Defaults to `$XDG_STATE_HOME/lolo` or `~/.local/state/lolo`. Contains `lolo.sqlite3`, gateway lock, trace control socket and a pending owner’s claim file. |
 | `LOLO_RIZON_STATE_DIR` | Dashboard’s second database directory. Defaults to the primary state path with `-rizon` appended. |
 | `LOLO_WORKER_SOCKET`, `LOLO_TOOL_SOCKET` | Set consistently on both processes. Defaults are `$XDG_RUNTIME_DIR/lolo-ai/worker.sock` and `$XDG_RUNTIME_DIR/lolo-gateway/tools.sock`. With no runtime directory, the base for both is `~/.local/state`. Use private parent directories and a separate pair per instance. |
@@ -105,6 +109,7 @@ The gateway checks the identity of the person who asked. A normal member can use
 | Conversation and reply preferences | `history_search`, `address_reply`, `reply_preferences` | Members can search this channel, ask Lolo to answer the original speaker, and set their own reply preferences. Moderators can manage another member’s preferences. |
 | IRC lookups | `channel_state`, `irc_whois`, `owner_info`, `local_time` | Members can check the channel topic and roster, a member’s public WHOIS, Lolo’s creator and network owner, or the time in a named zone. Network-wide WHOIS starts at admin. |
 | Reminders and notes | `manage_reminders`, `manage_notes` | Members can manage their reminders, personal notes and channel bookmarks. Moderators can also edit shared notes. |
+| Market lookups and paper trading | `market_data`, `trading_game` | Members can look up public prices and manage their own fictional positions. Each operation has its own permission. |
 | Research and citations | `search_web`, `read_page`, `answer_sources`, `delegate` | Members can search, inspect public web resources, retrieve an earlier answer’s recorded sources and delegate research within their grants. Rendered reads and captures use Browserbase. |
 | YouTube and transcripts | `search_youtube`, `lookup_youtube`, `read_youtube_comments`, `read_transcript` | Members can search the YouTube catalog, inspect details and comment threads, and read timestamped captions. The catalog and comment tools require a YouTube API key. |
 | Documents, code and data | `read_attachment`, `work_file`, `run_python`, `create_paste` | Members can inspect shared attachments, transform request files, run offline Python and publish a file or paste. Python needs the sandbox environment. Its bounded network reads start at owner. |
@@ -142,6 +147,7 @@ Paths beginning with `cmd/` or `internal/` are relative to `services/irc-gateway
 | `internal/numerics` | All numeric replies from 000 to 999, with known aliases and Libera’s Solanum definitions. [Catalog sources](services/irc-gateway/internal/numerics/README.md) |
 | `internal/irc/tool_*.go` and `internal/actions` | Model-selected gateway tools, role checks and authorized IRC actions. |
 | `internal/market` and `internal/irc/market.go` | Stylometer bulletin parsing, decimal comparisons and delivery in Rizon `#robots`. |
+| `internal/trading` | Public stock and crypto prices, paper positions, timed settlement and weekly channel standings. |
 | `internal/newsindex` and worker `internal/features/newsembed` | Budgeted public feed indexing, scoped retrieval and provider embeddings. |
 | `internal/state` | SQLite schema, access transactions, journal and retention. |
 | `internal/billing`, `internal/feedwatch`, `internal/hostops` | Gateway accounting, feed polling and host operations. |

@@ -182,7 +182,7 @@ func (s *Store) TaskLog(ctx context.Context, task TaskRef, channel string, offse
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	const events = ` AND name IN ('ai.question','ai.progress','ai.progress_skipped','ai.progress_usage','ai.reply_recipient','ai.queued','ai.generating','ai.model_selected','ai.agent_start','ai.agent_finish','ai.authorization','ai.tool_start','ai.tool_result','ai.published','ai.usage','ai.failure','ai.cancelled','ai.expired','ai.skipped','ai.busy','ai.reply','ai.echo') ORDER BY id LIMIT 25 OFFSET ?`
+	const events = ` AND name IN ('ai.trade','ai.question','ai.progress','ai.progress_skipped','ai.progress_usage','ai.reply_recipient','ai.queued','ai.generating','ai.model_selected','ai.agent_start','ai.agent_finish','ai.authorization','ai.tool_start','ai.tool_result','ai.published','ai.usage','ai.failure','ai.cancelled','ai.expired','ai.skipped','ai.busy','ai.reply','ai.echo') ORDER BY id LIMIT 25 OFFSET ?`
 	rows, err = tx.QueryContext(ctx, `SELECT ts,name,summary,outcome,public_tool,CASE WHEN name IN ('ai.authorization','ai.tool_start') OR (name='ai.tool_result' AND summary='Tool request declined') THEN detail ELSE '' END`+eventFilter+events, append(args, offset)...)
 	if err != nil {
 		return out, err
@@ -201,7 +201,7 @@ func (s *Store) TaskLog(ctx context.Context, task TaskRef, channel string, offse
 		}
 		e.At, e.Kind, e.Status = time.UnixMilli(at).UTC(), strings.TrimPrefix(e.Kind, "ai."), diagnosticStatus(outcome)
 		switch e.Kind {
-		case "tool_start", "tool_result", "authorization":
+		case "tool_start", "tool_result", "authorization", "trade":
 			if d, ok := toolspec.Find(tool); ok {
 				e.Tool = d.Name
 			} else if label == "Tool request declined" {
@@ -212,9 +212,10 @@ func (s *Store) TaskLog(ctx context.Context, task TaskRef, channel string, offse
 				e.Tool = diagnosticTool(label)
 			}
 		}
-		if e.Kind == "tool_start" && e.Tool == toolspec.FeedWatches.Name {
+		if e.Kind == "tool_start" && (e.Tool == toolspec.FeedWatches.Name || e.Tool == toolspec.MarketData.Name || e.Tool == toolspec.TradingGame.Name) {
 			_, op, _ := strings.Cut(reason, " operation=")
-			for _, allowed := range toolspec.FeedWatches.Operations {
+			spec, _ := toolspec.Find(e.Tool)
+			for _, allowed := range spec.Operations {
 				if op == allowed.Name {
 					e.Operation = op
 					break

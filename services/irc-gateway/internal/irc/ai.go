@@ -9,6 +9,8 @@ import (
 )
 
 type question struct {
+	newTrader         bool
+	marketCredit      string
 	recalled          []v1.Line
 	approvalReceipt   string
 	approvalTag       string

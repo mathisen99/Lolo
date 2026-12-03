@@ -44,8 +44,10 @@ func executeChoice(t *testing.T, s *session, q *question, name string, a map[str
 		ch := a["channel"]
 		s.channelResult(ch, a["action"] == "join", true, "fixture acknowledgement")
 	}
-	if name == toolspec.ReadFeed.Name || name == toolspec.FeedWatches.Name || name == toolspec.NewsArchive.Name {
+	if name == toolspec.MarketData.Name || name == toolspec.ReadFeed.Name || name == toolspec.FeedWatches.Name || name == toolspec.NewsArchive.Name {
 		select {
+		case done := <-s.marketFinished:
+			s.finishMarket(done)
 		case done := <-s.newsFinished:
 			s.finishNews(done)
 		case done := <-s.feedFinished:
@@ -53,7 +55,7 @@ func executeChoice(t *testing.T, s *session, q *question, name string, a map[str
 		case r := <-result:
 			return r
 		case <-time.After(5 * time.Second):
-			t.Fatal("feed tool timed out")
+			t.Fatal("asynchronous tool timed out")
 		}
 	}
 	return <-result

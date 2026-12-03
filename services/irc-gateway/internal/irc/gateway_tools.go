@@ -87,7 +87,7 @@ func (s *session) executeGateway(j toolJob) {
 			return
 		}
 		logAction = a["action"]
-	case toolspec.FeedWatches.Name, toolspec.Notes.Name, toolspec.PageStatus.Name, toolspec.Reports.Name, toolspec.Reminders.Name:
+	case toolspec.MarketData.Name, toolspec.TradingGame.Name, toolspec.FeedWatches.Name, toolspec.Notes.Name, toolspec.PageStatus.Name, toolspec.Reports.Name, toolspec.Reminders.Name:
 		op = a["action"]
 	case toolspec.Preferences.Name:
 		op, preferenceTarget = s.preferenceTarget(q, a["nick"])
@@ -122,6 +122,10 @@ func (s *session) executeGateway(j toolJob) {
 	}
 	s.activity(q, "tool_start", "Running "+c.Name, state.Event{Tool: c.Name, Detail: fmt.Sprintf("round=%d call=%s operation=%s", c.Round, c.CallID, logAction), Outcome: "authorized"})
 	switch c.Name {
+	case toolspec.MarketData.Name:
+		s.marketLookup(j, a)
+	case toolspec.TradingGame.Name:
+		s.paperTrade(j, a)
 	case toolspec.NewsArchive.Name:
 		s.newsTool(j, a)
 	case toolspec.ReadFeed.Name, toolspec.FeedWatches.Name:

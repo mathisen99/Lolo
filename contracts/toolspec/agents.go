@@ -46,7 +46,7 @@ func ChildTool(name, op string, nested bool) bool {
 	if name == Python.Name {
 		return op == "offline"
 	}
-	return slices.Contains([]string{NewsArchive.Name, Search.Name, Source.Name, Page.Name, Transcript.Name, Attachment.Name, YouTubeSearch.Name, YouTubeLookup.Name, YouTubeComments.Name}, name)
+	return slices.Contains([]string{MarketData.Name, NewsArchive.Name, Search.Name, Source.Name, Page.Name, Transcript.Name, Attachment.Name, YouTubeSearch.Name, YouTubeLookup.Name, YouTubeComments.Name}, name)
 }
 func ResearchGrants(g Grants, nested bool) Grants {
 	out := Grants{}

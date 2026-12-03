@@ -26,7 +26,7 @@ func withLiveAgent(t *testing.T, run func(*session, liveMention)) {
 	withLiveAgentEnv(t, []string{"BOTBIN_TOKEN=fixture", "BROWSERBASE_API_KEY="}, run)
 }
 
-func withLiveAgentEnv(t *testing.T, providerEnv []string, run func(*session, liveMention)) {
+func withLiveAgentEnv(t *testing.T, providerEnv []string, run func(*session, liveMention), serverReplies ...func(string) []string) {
 	t.Helper()
 	binary := os.Getenv("LOLO_LIVE_WORKER_BINARY")
 	if binary == "" {
@@ -109,6 +109,8 @@ func withLiveAgentEnv(t *testing.T, providerEnv []string, run func(*session, liv
 				t.Fatal(ctx.Err())
 			case done := <-s.feedFinished:
 				s.finishFeed(done)
+			case done := <-s.marketFinished:
+				s.finishMarket(done)
 			case done := <-s.newsFinished:
 				s.finishNews(done)
 			case done := <-s.historyFinished:
@@ -121,6 +123,11 @@ func withLiveAgentEnv(t *testing.T, providerEnv []string, run func(*session, liv
 			case e := <-s.ai.events:
 				s.completeAI(e)
 			case wire := <-s.w.outgoing:
+				for _, replies := range serverReplies {
+					for _, line := range replies(wire) {
+						feed(line)
+					}
+				}
 				if channel, joined := strings.CutPrefix(wire, "JOIN "); joined {
 					feed(":Lolo!u@fixture JOIN " + channel)
 				}

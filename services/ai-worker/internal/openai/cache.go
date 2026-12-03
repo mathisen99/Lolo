@@ -28,9 +28,9 @@ func addPrompt(p *responses.ResponseNewParams, parts channelreply.Parts) {
 		// those three recent boundaries addressable as the selected history grows.
 		context = append(context, block(line, i >= len(parts.History)-3))
 	}
-	context = append(context, block(parts.Turn, false))
 	p.Input = responses.ResponseNewParamsInputUnion{OfInputItemList: responses.ResponseInputParam{
 		responses.ResponseInputItemParamOfMessage(developer, "developer"),
 		responses.ResponseInputItemParamOfMessage(context, "user"),
+		responses.ResponseInputItemParamOfMessage(parts.Turn, "user"),
 	}}
 }

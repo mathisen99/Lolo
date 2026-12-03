@@ -32,19 +32,27 @@ func TestGenerateContract(t *testing.T) {
 			t.Error(opts)
 		}
 		messages := d["input"].([]any)
+		if len(messages) != 3 {
+			t.Error("expected guidance, channel background, and current question")
+			return
+		}
 		dev := messages[0].(map[string]any)
-		user := messages[1].(map[string]any)
-		if dev["role"] != "developer" || user["role"] != "user" {
+		background := messages[1].(map[string]any)
+		turn := messages[2].(map[string]any)
+		if dev["role"] != "developer" || background["role"] != "user" || turn["role"] != "user" {
 			t.Error("incorrect input roles")
 		}
 		block := dev["content"].([]any)[0].(map[string]any)
 		if block["prompt_cache_breakpoint"] == nil || !strings.Contains(block["text"].(string), "IRC bot") {
 			t.Error(block)
 		}
-		pieces := user["content"].([]any)
-		turn := pieces[len(pieces)-1].(map[string]any)
-		if turn["prompt_cache_breakpoint"] != nil || !strings.Contains(turn["text"].(string), "hello") {
-			t.Error("volatile turn boundary")
+		history, _ := json.Marshal(background["content"])
+		if !strings.Contains(string(history), "earlier topic") || strings.Contains(string(history), "hello") {
+			t.Error("channel background must contain only the preceding exchange")
+		}
+		body, ok := turn["content"].(string)
+		if !ok || !strings.Contains(body, "hello") || strings.Contains(body, "earlier topic") {
+			t.Error("expected the current ask in its own uncached user message")
 		}
 		wire, _ := json.Marshal(messages)
 		if strings.Contains(string(wire), "request-id") {
@@ -55,7 +63,7 @@ func TestGenerateContract(t *testing.T) {
 	}))
 	defer server.Close()
 	g := Generator{client: sdk.NewClient(option.WithAPIKey("fixture"), option.WithBaseURL(server.URL+"/"), option.WithMaxRetries(0)), model: "gpt-6.2-sol"}
-	q := v1.Request{ID: "request-id", Ask: v1.Line{Text: "hello"}}
+	q := v1.Request{ID: "request-id", History: []v1.Line{{Speaker: "Mira", Text: "earlier topic"}}, Ask: v1.Line{Text: "hello"}}
 	r := g.Generate(context.Background(), q)
 	if r.Failure != "" || r.Answer != "Hi" || r.Usage.Input != 55 || r.Usage.Cached != 12 || r.Usage.CacheWrite != 7 || count != 1 {
 		t.Fatal(r, count)

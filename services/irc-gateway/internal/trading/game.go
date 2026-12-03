@@ -1,0 +1,418 @@
+package trading
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"lolo.local/contracts/toolspec"
+	v1 "lolo.local/contracts/v1"
+)
+
+const startingCash int64 = 1000000
+
+var moneyPattern = regexp.MustCompile(`^[0-9]{1,14}(\.[0-9]{1,2})?$`)
+var decimalPattern = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,8})?$`)
+
+type Stop struct {
+	Request string `json:",omitempty"`
+	Value   Price
+	Percent bool
+	After   time.Time
+}
+type Order struct {
+	CloseRequest, StopRequest                 string `json:",omitempty"`
+	ID                                        int64
+	Asset, Side, Kind                         string
+	Stake                                     int64 `json:"stake_cents"`
+	Accepted, Opened, Due, CloseAfter, MarkAt time.Time
+	EntryObserved, MarkObserved               time.Time
+	Duration                                  time.Duration
+	Entry, Basis, Mark, Exit, StopPrice       Price
+	Stops                                     []Stop
+	Status                                    string
+	Returned                                  int64 `json:"returned_cents"`
+	Closed                                    time.Time
+}
+type record struct {
+	Order
+	account                     int64
+	request, room, nick, person string
+	week                        int64
+}
+
+func weekStart(now time.Time) time.Time {
+	d := now.In(leagueZone)
+	mid := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, leagueZone)
+	return mid.AddDate(0, 0, -(int(mid.Weekday())+6)%7)
+}
+func cashValue(o Order) int64 {
+	if o.Kind == "bet" || o.Basis == 0 || o.Mark == 0 {
+		return o.Stake
+	}
+	change := int64(o.Mark - o.Basis)
+	if o.Side == "short" {
+		change = -change
+	}
+	r := new(big.Rat).SetFrac(new(big.Int).Mul(big.NewInt(o.Stake), big.NewInt(change)), big.NewInt(int64(o.Basis)))
+	r.Add(r, big.NewRat(o.Stake, 1))
+	if r.Sign() <= 0 {
+		return 0
+	}
+	r.Add(r, big.NewRat(1, 2))
+	n := new(big.Int).Quo(r.Num(), r.Denom())
+	if !n.IsInt64() {
+		return 1 << 62
+	}
+	return n.Int64()
+}
+func parseStop(s string, at time.Time) (Stop, bool) {
+	st := Stop{After: at}
+	if s == "none" {
+		return st, true
+	}
+	raw, pct := strings.CutSuffix(s, "%")
+	if !decimalPattern.MatchString(raw) {
+		return st, false
+	}
+	n, ok := scaled(raw, 100000000)
+	st.Value, st.Percent = Price(n), pct
+	return st, ok && (!pct || n < 100*100000000)
+}
+func stopPrice(st Stop, o Order) Price {
+	if !st.Percent {
+		return st.Value
+	}
+	f := int64(100 * 100000000)
+	adjust := int64(st.Value)
+	if o.Side == "long" {
+		adjust = -adjust
+	}
+	n := new(big.Int).Mul(big.NewInt(int64(o.Basis)), big.NewInt(f+adjust))
+	n.Quo(n, big.NewInt(f))
+	return Price(n.Int64())
+}
+func bad() v1.ToolResult               { return v1.ToolResult{Status: "invalid_arguments"} }
+func reject(code string) v1.ToolResult { return v1.ToolResult{Status: code} }
+func rules(crypto bool) any {
+	return map[string]any{
+		"currency": "fictional USD", "starting_cash": startingCash / 100,
+		"week": "Monday midnight Europe/Mariehamn", "assets": instruments[:5], "crypto_configured": crypto,
+		"quick_seconds": []int{30, 60, 300}, "quick_stake_max": 1000,
+		"quick_payout":        "win returns twice the stake, loss returns zero, unchanged or missed sample refunds stake",
+		"stock_delay_minutes": 15,
+		"regular":             "1x percentage return on stake, maximum loss is stake. Closes at stop, manual exit, timer, or week end.",
+		"practice":            "available after exhausting cash with no unsettled trades",
+	}
+}
+func (s *Service) Trade(ctx context.Context, room, person, nick, request string, a map[string]string, now time.Time, canEnroll bool) (v1.ToolResult, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return v1.ToolResult{}, err
+	}
+	defer tx.Rollback()
+	week := weekStart(now)
+	op := a["action"]
+	read := toolspec.TradingGame.AllowsInspection(op)
+	if read && !canEnroll {
+		return s.inspect(tx, room, person, week, a)
+	}
+	key := receiptKey(a)
+	if !read {
+		var cached []byte
+		err = tx.QueryRow("SELECT result FROM paper_receipts WHERE network=? AND room=? AND person=? AND request=? AND args=?", s.DB.Network, room, person, request, key).Scan(&cached)
+		if err == nil {
+			var r v1.ToolResult
+			err = json.Unmarshal(cached, &r)
+			return r, err
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return v1.ToolResult{}, err
+		}
+	}
+	fresh := false
+	if canEnroll {
+		ins, err := tx.Exec("INSERT OR IGNORE INTO paper_members VALUES(?,?,?,?)", s.DB.Network, room, person, nick)
+		if err != nil {
+			return v1.ToolResult{}, err
+		}
+		n, err := ins.RowsAffected()
+		if err != nil {
+			return v1.ToolResult{}, err
+		}
+		fresh = n == 1
+	} else {
+		var member bool
+		err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM paper_members WHERE network=? AND room=? AND person=?)", s.DB.Network, room, person).Scan(&member)
+		if err != nil {
+			return v1.ToolResult{}, err
+		}
+		if !member {
+			return reject("not_permitted"), nil
+		}
+	}
+	if _, err = tx.Exec("INSERT OR IGNORE INTO paper_weeks(network,room,week) VALUES(?,?,?)", s.DB.Network, room, week.Unix()); err != nil {
+		return v1.ToolResult{}, err
+	}
+	if _, err = tx.Exec("INSERT OR IGNORE INTO paper_accounts(network,room,person,nick,week,cash) VALUES(?,?,?,?,?,?)", s.DB.Network, room, person, nick, week.Unix(), startingCash); err != nil {
+		return v1.ToolResult{}, err
+	}
+	var r v1.ToolResult
+	if read {
+		r, err = s.inspect(tx, room, person, week, a)
+	} else {
+		r, err = s.mutate(tx, room, person, request, week, now, a)
+	}
+	// A valid first game request opens the bankroll even if the order cannot
+	// execute. Invalid tool arguments have no player-facing side effects.
+	if err != nil || r.Status != "ok" && (!fresh || r.Status == "invalid_arguments") {
+		return r, err
+	}
+	if fresh {
+		data, ok := r.Data.(map[string]any)
+		if !ok {
+			data = map[string]any{}
+			if r.Data != nil {
+				data["result"] = r.Data
+			}
+		}
+		data["new_player"] = true
+		data["starting_cash_usd"] = dollars(startingCash)
+		r.Data = data
+	}
+	if !read {
+		body, err := json.Marshal(r)
+		if err != nil {
+			return r, err
+		}
+		if _, err = tx.Exec("INSERT INTO paper_receipts VALUES(?,?,?,?,?,?,?)", s.DB.Network, room, person, request, key, string(body), now.Unix()); err != nil {
+			return r, err
+		}
+	}
+	return r, tx.Commit()
+}
+
+func (s *Service) inspect(tx *sql.Tx, room, person string, week time.Time, a map[string]string) (v1.ToolResult, error) {
+	switch a["action"] {
+	case "rules":
+		if validArgs(a) {
+			return result(rules(s.key != "")), nil
+		}
+	case "standings":
+		if !validArgs(a, "week") {
+			return bad(), nil
+		}
+		switch a["week"] {
+		case "previous":
+			week = week.AddDate(0, 0, -7)
+		case "", "current":
+		default:
+			return bad(), nil
+		}
+		board, err := s.board(tx, room, week.Unix())
+		return result(board[:min(50, len(board))]), err
+	case "portfolio", "history":
+		if validArgs(a) {
+			return s.personal(tx, a["action"], room, person, week.Unix())
+		}
+	}
+	return bad(), nil
+}
+
+// A worker can retry the same choice with an alias or an equivalent duration.
+func receiptKey(args map[string]string) string {
+	key := map[string]string{}
+	for k, v := range args {
+		if v != "" {
+			key[k] = v
+		}
+	}
+	if i, ok := lookupInstrument(key["asset"]); ok && i.Playable {
+		key["asset"] = i.Code
+	}
+	if moneyPattern.MatchString(key["stake"]) {
+		if n, ok := scaled(key["stake"], 100); ok {
+			key["stake"] = dollars(n)
+		}
+	}
+	if key["action"] == "bet" && key["duration"] == "" {
+		key["duration"] = "30s"
+	}
+	if d, err := time.ParseDuration(key["duration"]); err == nil {
+		key["duration"] = d.String()
+	}
+	if stop, ok := parseStop(key["stop"], time.Time{}); ok && stop.Value > 0 {
+		key["stop"] = stop.Value.String()
+		if stop.Percent {
+			key["stop"] += "%"
+		}
+	}
+	b, _ := json.Marshal(key)
+	return string(b)
+}
+
+func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Time, a map[string]string) (v1.ToolResult, error) {
+	op := a["action"]
+	var acct, cash int64
+	var practice bool
+	e := tx.QueryRow("SELECT id,cash,practice FROM paper_accounts WHERE network=? AND room=? AND person=? AND week=?", s.DB.Network, room, person, week.Unix()).Scan(&acct, &cash, &practice)
+	if e != nil {
+		return v1.ToolResult{}, e
+	}
+	switch op {
+	case "join":
+		if !validArgs(a) {
+			return bad(), nil
+		}
+		return result(map[string]any{"cash_usd": dollars(cash), "week_ends": week.AddDate(0, 0, 7), "practice": practice}), nil
+	case "practice":
+		if !validArgs(a) {
+			return bad(), nil
+		}
+		var active bool
+		e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM paper_orders WHERE account=? AND active)", acct).Scan(&active)
+		if e != nil {
+			return v1.ToolResult{}, e
+		}
+		if cash != 0 || active {
+			return reject("game_bankroll_remaining"), nil
+		}
+		_, e = tx.Exec("UPDATE paper_accounts SET practice=1,cash=? WHERE id=?", startingCash, acct)
+		return result(map[string]any{"practice": true, "cash_usd": "10000.00"}), e
+	case "open", "bet":
+		if !validArgs(a, "asset", "stake", "side", "stop", "duration") || !moneyPattern.MatchString(a["stake"]) {
+			return bad(), nil
+		}
+		stake, ok := scaled(a["stake"], 100)
+		if !ok {
+			return bad(), nil
+		}
+		if stake > cash {
+			return reject("game_insufficient_cash"), nil
+		}
+		i, ok := lookupInstrument(a["asset"])
+		if !ok || !i.Playable {
+			return reject("game_asset_unplayable"), nil
+		}
+		if i.ISIN == "" && s.key == "" {
+			return reject("crypto_unconfigured"), nil
+		}
+		o := Order{Accepted: now.UTC(), Asset: i.Code, Kind: op, Side: a["side"], Stake: stake, Status: "pending"}
+		if a["duration"] != "" {
+			d, e := time.ParseDuration(a["duration"])
+			if e != nil || d <= 0 || d > 7*24*time.Hour {
+				return bad(), nil
+			}
+			o.Duration = d
+		}
+		if op == "bet" {
+			if i.ISIN != "" || a["stop"] != "" || !slices.Contains([]string{"up", "down"}, o.Side) || stake > 100000 {
+				return bad(), nil
+			}
+			if o.Duration == 0 {
+				o.Duration = 30 * time.Second
+			}
+			if !slices.Contains([]time.Duration{30 * time.Second, time.Minute, 5 * time.Minute}, o.Duration) {
+				return bad(), nil
+			}
+			o.Due = now.UTC().Truncate(slot).Add(slot + o.Duration)
+			if !o.Due.Before(week.AddDate(0, 0, 7)) {
+				return reject("game_week_ending"), nil
+			}
+		} else {
+			if o.Side != "long" && o.Side != "short" {
+				return bad(), nil
+			}
+			if a["stop"] != "" {
+				st, ok := parseStop(a["stop"], now)
+				if !ok || st.Value == 0 {
+					return bad(), nil
+				}
+				o.Stops = []Stop{st}
+			}
+		}
+		raw, _ := json.Marshal(o)
+		r, e := tx.Exec("INSERT INTO paper_orders(account,origin,asset,active,detail) VALUES(?,?,?,1,?)", acct, req, o.Asset, string(raw))
+		if e != nil {
+			return v1.ToolResult{}, e
+		}
+		o.ID, e = r.LastInsertId()
+		if e != nil {
+			return v1.ToolResult{}, e
+		}
+		if _, e = tx.Exec("UPDATE paper_accounts SET cash=cash-? WHERE id=?", stake, acct); e != nil {
+			return v1.ToolResult{}, e
+		}
+		receipt := map[string]any{
+			"id": o.ID, "status": "pending", "kind": op, "asset": i.Code, "side": o.Side,
+			"stake_usd": dollars(stake), "available_usd": dollars(cash - stake), "practice": practice,
+		}
+		if i.ISIN != "" {
+			receipt["stock_delay_minutes"] = 15
+		}
+		if o.Duration > 0 {
+			receipt["holding_duration"] = o.Duration.String()
+		}
+		if !o.Due.IsZero() {
+			receipt["quick_entry"] = o.Due.Add(-o.Duration)
+			receipt["quick_expiry"] = o.Due
+		}
+		if a["stop"] != "" {
+			receipt["stop"] = a["stop"]
+		}
+		return result(receipt), nil
+	case "close", "stop":
+		if !validArgs(a, "id", "stop") || op == "close" && a["stop"] != "" {
+			return bad(), nil
+		}
+		id, e := strconv.ParseInt(a["id"], 10, 64)
+		if e != nil || id < 1 {
+			return bad(), nil
+		}
+		var raw []byte
+		e = tx.QueryRow("SELECT detail FROM paper_orders WHERE id=? AND account=? AND active=1", id, acct).Scan(&raw)
+		if errors.Is(e, sql.ErrNoRows) {
+			return reject("game_position_unavailable"), nil
+		}
+		if e != nil {
+			return v1.ToolResult{}, e
+		}
+		var o Order
+		if e = json.Unmarshal(raw, &o); e != nil {
+			return v1.ToolResult{}, e
+		}
+		if o.Kind == "bet" || !o.CloseAfter.IsZero() {
+			return reject("game_position_unavailable"), nil
+		}
+		if op == "stop" {
+			st, ok := parseStop(a["stop"], now)
+			if !ok {
+				return bad(), nil
+			}
+			st.Request = req
+			o.Stops = append(o.Stops, st)
+		} else {
+			o.CloseAfter = now.UTC()
+			o.CloseRequest = req
+		}
+		o.ID = id
+		e = saveOrder(tx, o, true)
+		return result(map[string]any{"id": id, "action": op, "effective_after": now.UTC(), "status": "accepted"}), e
+	}
+	return bad(), nil
+}
+func saveOrder(tx *sql.Tx, o Order, active bool) error {
+	b, e := json.Marshal(o)
+	if e != nil {
+		return e
+	}
+	_, e = tx.Exec("UPDATE paper_orders SET detail=?,active=? WHERE id=?", string(b), active, o.ID)
+	return e
+}
