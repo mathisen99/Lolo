@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lrstanley/girc"
@@ -26,6 +27,7 @@ import (
 )
 
 type Config struct {
+	TradingNetwork                                         string
 	CryptoKey                                              string
 	StockSplits                                            []trading.Split
 	NewsDaily                                              int64
@@ -42,6 +44,10 @@ func ConfigFromEnv() (Config, error) {
 	c := Config{Address: os.Getenv("IRC_TLS_ADDRESS"), Nick: os.Getenv("IRC_NICK"), User: os.Getenv("IRC_SASL_USERNAME"), Pass: os.Getenv("IRC_SASL_PASSWORD"), RegistrationTimeout: 35 * time.Second, PingInterval: 90 * time.Second, PongTimeout: 30 * time.Second}
 	if err := configureMarket(&c); err != nil {
 		return c, err
+	}
+	c.TradingNetwork = os.Getenv("LOLO_PUBLIC_TRADING_NETWORK")
+	if c.TradingNetwork != "" && c.TradingNetwork != "Libera" && c.TradingNetwork != "Rizon" {
+		return c, errors.New("invalid public trading network")
 	}
 	c.CryptoKey = os.Getenv("LIVECOINWATCH_API_KEY")
 	splits, splitErr := trading.ParseSplits(os.Getenv("LOLO_STOCK_SPLITS"))
@@ -108,6 +114,7 @@ func ConfigFromEnv() (Config, error) {
 }
 
 type Gateway struct {
+	tradingURL    atomic.Value
 	exchangeOnce  sync.Once
 	exchange      *trading.Service
 	started       time.Time
@@ -161,6 +168,12 @@ func (g *Gateway) Run(ctx context.Context) error {
 	marketDone := make(chan struct{})
 	go func() { defer close(marketDone); g.marketService().Run(marketCtx) }()
 	defer func() { stopMarket(); <-marketDone }()
+	if pub, ok := g.Worker.(tradingPublisher); g.Config.TradingNetwork != "" && ok {
+		work, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); g.runTradingBoard(work, pub) }()
+		defer func() { stop(); <-done }()
+	}
 	if worker, ok := g.Worker.(feedwatch.Worker); ok {
 		work, stop := context.WithCancel(ctx)
 		done := make(chan struct{})

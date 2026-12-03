@@ -34,6 +34,7 @@ func main() {
 	publisher := botbin.NewPages(token, os.Getenv("BOTBIN_PAGE_KEY"))
 	generator := openai.New(key, model, os.Getenv("OPENAI_IMAGE_MODEL"), os.Getenv("LOLO_PYTHON_VENV"), browserbase.New(os.Getenv("BROWSERBASE_API_KEY")), paste, uploads, publisher, youtube.New(os.Getenv("YOUTUBE_API_KEY")))
 	h := transport.Handler(generator, paste)
+	h = transport.WithTradingBoard(h, publisher)
 	h = transport.WithFeeds(h, generator.FeedClassifier())
 	h = transport.WithNews(h, generator.NewsEmbedder())
 	h = transport.WithGames(h, &games.Runner{

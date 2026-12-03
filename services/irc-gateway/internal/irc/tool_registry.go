@@ -23,6 +23,12 @@ func (s *session) grants(q *question) toolspec.Grants {
 		return nil
 	}
 	grants := policy.Grants(role)
+	if ops, ok := grants[toolspec.TradingGame.Name]; ok && s.g.Config.TradingNetwork == "" {
+		grants[toolspec.TradingGame.Name] = slices.DeleteFunc(ops, func(s string) bool { return s == "scoreboard" })
+		if len(grants[toolspec.TradingGame.Name]) == 0 {
+			delete(grants, toolspec.TradingGame.Name)
+		}
+	}
 	if !grants.Has(toolspec.ReadFeed.Name, "") {
 		delete(grants, toolspec.NewsArchive.Name)
 	}

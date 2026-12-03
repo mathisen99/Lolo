@@ -48,6 +48,8 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 		{"Lolo, 200 on Ether slipping over five minutes.", game, map[string]string{"action": "bet", "asset": "ETH", "side": "down", "duration": "5m", "stake": "200"}, "5m0s"},
 		{"Lolo, short NVIDIA with 10% of my available bankroll, limit €140, take profit 5%.", game, map[string]string{"action": "open", "asset": "NVIDIA", "side": "short", "stake": "10%", "limit": "140", "take_profit": "5%"}, "XGAT"},
 		{"Lolo: long ₿, all in, leverage 3x, week", game, map[string]string{"action": "open", "asset": "BTC", "side": "long", "stake": "all", "leverage": "3", "duration": "168h"}, "25515.00"},
+		{"Lolo, where can I watch the league in my browser?", game, map[string]string{"action": "scoreboard"}, "https://botbin.net/trading/0123456789abcdef01234567"},
+		{"Lolo, how did you get that scoreboard link?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, `"operation":"scoreboard"`},
 	}
 	var step, round atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +95,7 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 				if !strings.Contains(observed, st.evidence) {
 					t.Errorf("%s omitted %s: %s", st.tool.Name, st.evidence, observed)
 				}
-				if st.tool.Name == toolspec.TaskActivity.Name && (!strings.Contains(observed, `"operation":"open"`) || strings.Contains(observed, "@fixture")) {
+				if st.tool.Name == toolspec.TaskActivity.Name && ((st.evidence == "recorded_tool_starts" && !strings.Contains(observed, `"operation":"open"`)) || strings.Contains(observed, "@fixture")) {
 					t.Errorf("scoped activity: %s", observed)
 				}
 				var links []string
@@ -114,6 +116,8 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 	buildFixtureWorker(t, source, api.URL, "")
 	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "BROWSERBASE_API_KEY=", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
 		s.g.Config.CryptoKey = "fixture"
+		s.g.Config.TradingNetwork = "Rizon"
+		s.g.tradingURL.Store("https://botbin.net/trading/0123456789abcdef01234567")
 		if _, err := s.g.DB.Exec("INSERT INTO paper_prices VALUES(?,?,?,?,?)", "FI0009000681", time.Now().Add(-16*time.Minute).UnixNano(), 750000000, "XHEL", "EUR"); err != nil {
 			t.Fatal(err)
 		}
