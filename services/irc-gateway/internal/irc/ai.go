@@ -10,6 +10,7 @@ import (
 
 type question struct {
 	newTrader         bool
+	tradeRiskNotices  []string
 	marketCredit      string
 	recalled          []v1.Line
 	approvalReceipt   string

@@ -129,6 +129,7 @@ func rules(crypto bool) any {
 		"currency": "fictional USD", "starting_cash": startingCash / 100,
 		"week": "Monday midnight Europe/Mariehamn", "assets": playable, "crypto_configured": crypto, "quick_configured": true, "quick_price_source": KrakenSource, "quick_default_seconds": 60,
 		"quick_seconds": []int{60, 300}, "quick_stake_max": 1000,
+		"max_orders_per_minute": ordersPerMinute, "max_open_or_pending": activeOrderLimit,
 		"quick_payout":        "win returns twice the stake, loss returns zero, an unchanged price returns the stake. Each boundary uses the first Kraken USD trade within the following minute. Delayed exchange data is retried.",
 		"stock_delay_minutes": 15,
 		"regular":             "Long and short positions use 1x to 10x isolated leverage (default 1x). Play-dollar return is stake times leverage times the listing’s percentage change. Maximum loss is the stake. Optional limit entry, stop loss, take profit and holding duration. Positions carry across weeks.",
@@ -417,6 +418,9 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 				o.Stops = []Stop{st}
 			}
 		}
+		if limited, err := checkOrderLimits(tx, acct, now); err != nil || limited.Status != "" {
+			return limited, err
+		}
 		raw, _ := json.Marshal(o)
 		r, e := tx.Exec("INSERT INTO paper_orders(account,origin,asset,active,detail) VALUES(?,?,?,1,?)", acct, req, o.Asset, string(raw))
 		if e != nil {
@@ -438,6 +442,9 @@ func (s *Service) mutate(tx *sql.Tx, room, person, req string, week, now time.Ti
 		}
 		if op == "open" {
 			receipt["leverage"], receipt["exposure_usd"] = o.multiple(), o.exposure()
+			if o.multiple() > 1 {
+				receipt["risk_notice"] = o.riskNotice()
+			}
 			if o.Limit > 0 {
 				receipt["entry_limit"] = o.Limit
 			}

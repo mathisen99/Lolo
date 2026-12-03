@@ -1,6 +1,7 @@
 package irc
 
 import (
+	"slices"
 	"time"
 
 	"lolo.local/contracts/toolspec"
@@ -16,8 +17,13 @@ func (s *session) paperTrade(j toolJob, args map[string]string) {
 	if err != nil {
 		r = actionError(err)
 	}
-	if data, ok := r.Data.(map[string]any); ok && data["new_player"] == true {
-		j.q.newTrader = true
+	if data, ok := r.Data.(map[string]any); ok {
+		if data["new_player"] == true {
+			j.q.newTrader = true
+		}
+		if notice, ok := data["risk_notice"].(string); r.Status == "ok" && ok && !slices.Contains(j.q.tradeRiskNotices, notice) {
+			j.q.tradeRiskNotices = append(j.q.tradeRiskNotices, notice)
+		}
 	}
 	s.marketToolDone(j, r)
 }

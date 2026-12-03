@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS paper_members(network TEXT, room TEXT, person TEXT, n
 CREATE TABLE IF NOT EXISTS paper_accounts(id INTEGER PRIMARY KEY, network TEXT NOT NULL, room TEXT NOT NULL, person TEXT NOT NULL, nick TEXT NOT NULL, week INTEGER NOT NULL, cash INTEGER NOT NULL CHECK(typeof(cash)='integer' AND cash>=0), practice INTEGER NOT NULL DEFAULT 0, UNIQUE(network,room,person,week));
 CREATE TABLE IF NOT EXISTS paper_orders(id INTEGER PRIMARY KEY, account INTEGER NOT NULL REFERENCES paper_accounts(id), origin TEXT NOT NULL, asset TEXT NOT NULL, active INTEGER NOT NULL, detail TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS paper_account_orders ON paper_orders(account,active);
+CREATE INDEX IF NOT EXISTS paper_order_placements ON paper_orders(account,rtrim(json_extract(detail,'$.Accepted'),'Z'));
 CREATE INDEX IF NOT EXISTS paper_active ON paper_orders(active,asset,account);
 CREATE TABLE IF NOT EXISTS paper_receipts(network TEXT,room TEXT,person TEXT,request TEXT,args TEXT,result TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(network,room,person,request,args));
 CREATE TABLE IF NOT EXISTS paper_notices(id INTEGER PRIMARY KEY,network TEXT,room TEXT,person TEXT NOT NULL,operation TEXT NOT NULL,body TEXT NOT NULL);

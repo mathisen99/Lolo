@@ -2,6 +2,7 @@ package irc
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -50,6 +51,8 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 		{"Lolo: long ₿, all in, leverage 3x, week", game, map[string]string{"action": "open", "asset": "BTC", "side": "long", "stake": "all", "leverage": "3", "duration": "168h"}, "25515.00"},
 		{"Lolo, where can I watch the league in my browser?", game, map[string]string{"action": "scoreboard"}, "https://botbin.net/trading/0123456789abcdef01234567"},
 		{"Lolo, how did you get that scoreboard link?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, `"operation":"scoreboard"`},
+		{"Lolo, put another dollar on BTC going down.", game, map[string]string{"action": "bet", "asset": "BTC", "stake": "1", "side": "down"}, "retry_at"},
+		{"Lolo, what happened to that last bet request?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, "game_order_rate_limit"},
 	}
 	var step, round atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -124,12 +127,27 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 		for idx, st := range steps {
 			step.Store(int32(idx))
 			round.Store(0)
-			answer, calls := ask("Tester", "#fixture", st.ask)
+			nick := "Tester"
+			if st.evidence == "retry_at" || st.evidence == "game_order_rate_limit" {
+				nick = "NewRelay"
+			}
+			if st.evidence == "retry_at" {
+				for i := range 5 {
+					r, err := s.g.marketService().Trade(t.Context(), "#fixture", "newrelay!u@fixture", nick, fmt.Sprintf("prior-%d", i), st.args, time.Now(), true)
+					if err != nil || r.Status != "ok" {
+						t.Fatal(r, err)
+					}
+				}
+			}
+			answer, calls := ask(nick, "#fixture", st.ask)
 			if !strings.Contains(answer, "receipt verified") || !slices.Contains(calls, st.tool.Name) {
 				t.Fatal(answer, calls)
 			}
 			if (idx == 1) != strings.Contains(answer, "$10,000") {
 				t.Fatal("first-action receipt", idx, answer)
+			}
+			if st.args["leverage"] == "3" && (strings.Count(answer, "33.33% drop") != 1 || !strings.Contains(answer, "$8505.00 stake")) {
+				t.Fatal("missing or repeated leveraged order receipt", answer)
 			}
 			if idx == 0 {
 				var n int

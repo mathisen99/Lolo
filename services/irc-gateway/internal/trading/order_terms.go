@@ -1,6 +1,7 @@
 package trading
 
 import (
+	"fmt"
 	"math/big"
 	"strconv"
 	"strings"
@@ -39,6 +40,19 @@ func orderLeverage(raw string) (int64, bool) {
 	return n, err == nil && n >= 1 && n <= maxLeverage
 }
 func (o Order) multiple() int64 { return max(1, o.Leverage) }
+func (o Order) riskNotice() string {
+	leverage := o.multiple()
+	move := strings.TrimRight(strings.TrimRight(strconv.FormatFloat(100/float64(leverage), 'f', 2, 64), "0"), ".")
+	if 10000%leverage != 0 {
+		move = "roughly " + move
+	}
+	direction := "drop"
+	if o.Side == "short" {
+		direction = "rise"
+	}
+	return fmt.Sprintf("Order #%d at %d× risks the full $%s stake on a %s%% %s from entry.", o.ID, leverage, dollars(o.Stake), move, direction)
+}
+
 func (o Order) exposure() string {
 	value := new(big.Int).Mul(big.NewInt(o.Stake), big.NewInt(o.multiple()))
 	// Format cents without overflowing when multiplying a large play balance.

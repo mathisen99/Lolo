@@ -52,6 +52,7 @@ file_upload_rejected
 file_upload_unavailable
 fits_channel
 fragment_missing_or_ambiguous
+game_active_order_limit
 game_asset_unplayable
 game_bankroll_remaining
 game_image_count_exceeded
@@ -59,6 +60,7 @@ game_image_fetch_failed
 game_image_source_not_observed
 game_insufficient_cash
 game_join_required
+game_order_rate_limit
 game_position_unavailable
 game_queue_full
 game_refill_pending
