@@ -52,7 +52,7 @@ func TestScopedLiveTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := &question{ctx: context.Background(), key: key, mask: mask, nick: "Mathisen", room: s.info[key], started: time.Now(), request: v1.Request{ID: "active", Tools: true, Channel: key}}
-	s.ai.active[key] = q
+	s.ai.active[q.request.ID] = q
 	call := func(name string, args map[string]string) chan v1.ToolResult {
 		t.Helper()
 		q.toolCount = 0
@@ -104,7 +104,7 @@ func TestScopedLiveTools(t *testing.T) {
 	if (<-call(toolspec.History.Name, args)).Status != "topic_or_date_required" {
 		t.Fatal("third-party profile lookup allowed")
 	}
-	delete(s.ai.active, key)
+	delete(s.ai.active, q.request.ID)
 	if (<-call(toolspec.Owner.Name, map[string]string{})).Status != "request_unavailable" {
 		t.Fatal("stale request allowed")
 	}

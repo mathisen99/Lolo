@@ -21,7 +21,7 @@ func TestScrimshawPublicationForNormalIRCUser(t *testing.T) {
 		request: v1.Request{ID: "music", Channel: "#music", Tools: true},
 	}
 	s.members[q.key] = map[string]string{"reader": q.mask}
-	s.info[q.key], s.ai.active[q.key] = room, q
+	s.info[q.key], s.ai.active[q.request.ID] = room, q
 	s.advertiseTools(q)
 	if !q.request.ToolAccess.Has(toolspec.Scrimshaw.Name, "") || q.request.ToolAccess.Has(toolspec.PublishPage.Name, "") {
 		t.Fatal(q.request.ToolAccess)

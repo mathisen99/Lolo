@@ -89,12 +89,10 @@ func (g *Gateway) buildGame(ctx context.Context, worker gameWorker, task state.G
 	if !policy.Allows(role, toolspec.CreateGame.Name, "") {
 		return g.DB.FinishGame(ctx, v1.GameUpdate{ID: task.ID, Stage: "failed", Reason: "not_permitted"}, time.Now())
 	}
-	deadline, cancel := context.WithTimeout(ctx, v1.GameTimeout+5*time.Second)
-	defer cancel()
 	stage := "claimed"
 	activityCount := 0
 	var activityLogErr error
-	err = worker.RunGame(deadline, task.GameJob, func(update v1.GameUpdate) error {
+	err = worker.RunGame(ctx, task.GameJob, func(update v1.GameUpdate) error {
 		if update.Activity != nil && update.Stage == "" {
 			if stage == "building" && activityCount < v1.MaxGameActivities && activityLogErr == nil {
 				activityCount++
@@ -136,11 +134,7 @@ func (g *Gateway) buildGame(ctx context.Context, worker gameWorker, task state.G
 	if stage == "publishing" {
 		return g.DB.GameStage(ctx, task.ID, "recovering", time.Now())
 	}
-	reason := "unavailable"
-	if errors.Is(deadline.Err(), context.DeadlineExceeded) {
-		reason = v1.GameReasonBuildTimeout
-	}
-	return g.DB.FinishGame(ctx, v1.GameUpdate{ID: task.ID, Stage: "failed", Reason: reason}, time.Now())
+	return g.DB.FinishGame(ctx, v1.GameUpdate{ID: task.ID, Stage: "failed", Reason: "unavailable"}, time.Now())
 }
 
 func (s *session) deliverGameNotice(ctx context.Context, now time.Time) error {
@@ -163,7 +157,17 @@ func (s *session) deliverGameNotice(ctx context.Context, now time.Time) error {
 		if role != "owner" {
 			continue
 		}
-		line := fmt.Sprintf("PRIVMSG %s :%s: %s", task.Room, task.Nick, gameCompletionNotice(task, now))
+		notice := gameCompletionNotice(task, now)
+		if task.Stage == "done" && now.UnixMilli() < task.Expires {
+			retried, err := s.g.DB.GameHadAnotherBuildPass(task)
+			if err != nil {
+				return err
+			}
+			if retried {
+				notice += " · Game build recovered. Codex now repairs failed checks automatically."
+			}
+		}
+		line := fmt.Sprintf("PRIVMSG %s :%s: %s", task.Room, task.Nick, notice)
 		written := func() error { return s.g.DB.GameNotified(task.Number) }
 		select {
 		case s.w.aiOut <- aiPacket{id: "game-notice", line: line, ctx: ctx, written: written}:

@@ -30,10 +30,8 @@ func WithGames(chat http.Handler, games GameRunner) http.Handler {
 			return
 		}
 		job.IncludeActivity = r.URL.Query().Get(v1.GameActivityQuery) == "1"
-		ctx, cancel := context.WithTimeout(r.Context(), v1.GameTimeout)
-		defer cancel()
 		controller := http.NewResponseController(w)
-		if err := controller.SetWriteDeadline(time.Now().Add(v1.GameTimeout + 3*time.Second)); err != nil {
+		if err := controller.SetWriteDeadline(time.Time{}); err != nil {
 			http.Error(w, "game streaming unavailable", 503)
 			return
 		}
@@ -41,12 +39,19 @@ func WithGames(chat http.Handler, games GameRunner) http.Handler {
 		stream := json.NewEncoder(w)
 		stream.SetEscapeHTML(false)
 		report := func(update v1.GameUpdate) error {
+			// Limit a blocked socket write without putting a deadline on the next Codex turn.
+			if err := controller.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				return err
+			}
 			if err := stream.Encode(update); err != nil {
 				return err
 			}
-			return controller.Flush()
+			if err := controller.Flush(); err != nil {
+				return err
+			}
+			return controller.SetWriteDeadline(time.Time{})
 		}
-		_ = report(games.Run(ctx, job, report))
+		_ = report(games.Run(r.Context(), job, report))
 	})
 	mux.HandleFunc("POST "+v1.GameReceiptPath, func(w http.ResponseWriter, r *http.Request) {
 		job, ok := decodeGameJob(w, r)

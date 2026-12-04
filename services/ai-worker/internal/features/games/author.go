@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -39,17 +39,33 @@ type effectSpec struct {
 	Seconds float64 `json:"seconds"`
 }
 
-type controls struct {
-	Key   string `json:"key"`
-	Touch string `json:"touch"`
+// A browser test uses the same inputs as a player. Coordinates are fractions
+// of the target element so the check also works at different viewport sizes.
+type playAction struct {
+	Target string   `json:"target,omitempty"`
+	Key    string   `json:"key,omitempty"`
+	Code   string   `json:"code,omitempty"`
+	X      *float64 `json:"x,omitempty"`
+	Y      *float64 `json:"y,omitempty"`
+	ToX    *float64 `json:"to_x,omitempty"`
+	ToY    *float64 `json:"to_y,omitempty"`
+	Touch  bool     `json:"touch,omitempty"`
 }
 
 type gameMeta struct {
 	Title     string       `json:"title"`
-	SunoStyle string       `json:"suno_style"`
-	Effects   []effectSpec `json:"effects"`
-	Smoke     controls     `json:"smoke"`
+	Scope     string       `json:"scope,omitempty"`
+	Entry     string       `json:"entry,omitempty"`
+	SunoStyle string       `json:"suno_style,omitempty"`
+	Effects   []effectSpec `json:"effects,omitempty"`
+	Smoke     []playAction `json:"smoke"`
 }
+
+var errGameScope = errors.New("game exceeds one-build scope")
+
+// The current publisher requires a score even for games that never start its
+// audio runtime. Games may supply their own score, audio engine or silence.
+const publisherScore = "title Game\ntempo 100\nbeats 4\nsteps 2\nvoice melody chip\npattern A\nmelody | C4--- G4--- |\nloop A\n"
 
 var validID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
@@ -58,7 +74,8 @@ func (runner *Runner) author(ctx context.Context, dir string, job v1.GameJob, is
 		Brief      string `json:"brief"`
 		Repair     string `json:"validation_issue,omitempty"`
 		ImageCount int    `json:"supplied_image_count,omitempty"`
-	}{job.Brief, issue, len(job.Images)}
+		Suno       bool   `json:"suno_requested,omitempty"`
+	}{job.Brief, issue, len(job.Images), job.Suno}
 	brief, _ := json.Marshal(extra)
 	prompt := authoringGuide + "\n\nCurrent assignment (JSON data)\n" + string(brief)
 	if issue != "" {
@@ -67,7 +84,7 @@ func (runner *Runner) author(ctx context.Context, dir string, job v1.GameJob, is
 	cmd := gameProcess(ctx, dir, "/bin/bash", "--noprofile", "--norc", "-c", `exec "$@"`, "lolo-game", runner.Codex,
 		"exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
 		"--json", "--model", modelpolicy.Sol, "-c", `model_reasoning_effort="high"`, "-c", `forced_login_method="chatgpt"`, "-c", `approval_policy="never"`,
-		"-c", `web_search="disabled"`, "-c", gameShellInherit, "-c", gameShellPath,
+		"-c", `project_doc_max_bytes=0`, "-c", `web_search="disabled"`, "-c", gameShellInherit, "-c", gameShellPath,
 		"-c", `default_permissions="game"`, "-c", gamePermissions, "-")
 	cmd.Stdin = strings.NewReader(prompt)
 	output := &tail{max: 32 << 10}
@@ -107,7 +124,7 @@ func authorFailure(ctx context.Context, output string) string {
 	}
 }
 
-func readAuthored(dir string) (botbin.GameBundle, gameMeta, error) {
+func readAuthored(ctx context.Context, dir string) (botbin.GameBundle, gameMeta, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return botbin.GameBundle{}, gameMeta{}, err
@@ -120,50 +137,99 @@ func readAuthored(dir string) (botbin.GameBundle, gameMeta, error) {
 	}
 	d := json.NewDecoder(strings.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&meta) != nil || d.Decode(&struct{}{}) != io.EOF || !validMetadata(meta) {
-		return botbin.GameBundle{}, meta, errors.New("game.json is invalid. Check its title, Suno style, effects and smoke keys.")
+	if d.Decode(&meta) != nil || d.Decode(&struct{}{}) != io.EOF {
+		return botbin.GameBundle{}, meta, errors.New("game.json is invalid JSON or contains unknown fields")
 	}
-	bundle := botbin.GameBundle{Title: meta.Title}
+	if meta.Scope == "too_large" {
+		return botbin.GameBundle{}, meta, errGameScope
+	}
+	if !validMetadata(meta) {
+		return botbin.GameBundle{}, meta, errors.New("game.json is invalid. Check the title, optional audio fields and player inputs in smoke.")
+	}
+	bundle := botbin.GameBundle{Title: meta.Title, Score: publisherScore}
+	// The body and CSS may be created entirely by the game script.
 	for _, spec := range []struct {
 		Name string
 		Max  int64
 		Into *string
 	}{
 		{"body.html", 64 << 10, &bundle.Body}, {"style.css", 64 << 10, &bundle.Style},
-		{"game.js", 256 << 10, &bundle.Script}, {"score.scrim", botbin.MaxScrimshawScore, &bundle.Score},
+		{"score.scrim", botbin.MaxScrimshawScore, &bundle.Score},
 	} {
+		if _, err := root.Lstat(spec.Name); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		s, err := readGameFile(root, spec.Name, spec.Max)
 		if err != nil {
-			return botbin.GameBundle{}, meta, err
+			return bundle, meta, err
 		}
 		*spec.Into = s
+	}
+	entry := meta.Entry
+	if entry == "" {
+		entry = "game.js"
+	}
+	var css string
+	bundle.Script, css, err = bundleScript(ctx, root, entry, moduleClient)
+	if err != nil {
+		return bundle, meta, err
+	}
+	bundle.Style += css
+	if len(bundle.Style) > 64<<10 {
+		return bundle, meta, errors.New("bundled stylesheet exceeds 64 KiB")
 	}
 	return bundle, meta, nil
 }
 
 func readGameFile(root *os.Root, name string, max int64) (string, error) {
-	fail := errors.New(name + " is missing or not a bounded UTF-8 file.")
-	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > max {
-		return "", fail
-	}
-	f, err := root.Open(name)
+	data, err := readGameBytes(root, name, max)
 	if err != nil {
-		return "", fail
+		return "", err
 	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil || int64(len(data)) > max || !utf8.Valid(data) || len(bytes.TrimSpace(data)) == 0 {
-		return "", fail
+	if !utf8.Valid(data) {
+		return "", errors.New(name + " must contain UTF-8 text.")
 	}
 	return string(data), nil
 }
 
+func readGameBytes(root *os.Root, name string, max int64) ([]byte, error) {
+	fail := errors.New(name + " is missing, too large or not a regular file.")
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > max {
+		return nil, fail
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, fail
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil || int64(len(data)) > max {
+		return nil, fail
+	}
+	return data, nil
+}
+
 func validMetadata(m gameMeta) bool {
-	keys := []string{"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "KeyW", "KeyA", "KeyS", "KeyD", "Enter"}
-	if strings.TrimSpace(m.Title) == "" || len(m.Title) > 120 || strings.TrimSpace(m.SunoStyle) == "" || len(m.SunoStyle) > 300 ||
-		len(m.Effects) < 1 || len(m.Effects) > 4 || !slices.Contains(keys, m.Smoke.Key) || !validID.MatchString(m.Smoke.Touch) {
+	if m.Scope != "" || strings.TrimSpace(m.Title) == "" || len(m.Title) > 120 || len(m.SunoStyle) > 300 ||
+		len(m.Effects) > 4 || len(m.Smoke) == 0 {
 		return false
+	}
+	for _, a := range m.Smoke {
+		if a.Key != "" {
+			if a.Target != "" || a.X != nil || a.Y != nil || a.ToX != nil || a.ToY != nil || a.Touch {
+				return false
+			}
+			continue
+		}
+		if strings.TrimSpace(a.Target) == "" || a.Code != "" || (a.ToX == nil) != (a.ToY == nil) {
+			return false
+		}
+		for _, v := range []*float64{a.X, a.Y, a.ToX, a.ToY} {
+			if v != nil && (*v < 0 || *v > 1) {
+				return false
+			}
+		}
 	}
 	names := map[string]bool{}
 	for _, e := range m.Effects {

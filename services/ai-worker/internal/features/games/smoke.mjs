@@ -25,6 +25,7 @@ const browser = spawn(process.argv[2], [
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
 
 let socket;
+let checkingGame = false;
 try {
   const port = await debugPort();
   const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -76,24 +77,55 @@ try {
   await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
   if (input.images) {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-      const artworkDrawn = new Set();
-      const sources = new WeakMap();
+      const used = new Set(), copies = new WeakMap();
+      const originals = () => [...document.querySelectorAll('img[id^="lolo-image"]')];
+      const visible = el => el?.isConnected && el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
+      function ids(image) {
+        const original = image instanceof HTMLImageElement && originals().find(el => el.src === image.src);
+        return original ? [original.id] : copies.get(image) || [];
+      }
+      function record(canvas, images) {
+        const marks = new Set(copies.get(canvas));
+        for (const id of images) marks.add(id);
+        copies.set(canvas, marks);
+        if (visible(canvas)) for (const id of marks) used.add(id);
+      }
       const draw = CanvasRenderingContext2D.prototype.drawImage;
       CanvasRenderingContext2D.prototype.drawImage = function(image, ...args) {
         const result = draw.call(this, image, ...args);
-        const ids = sources.get(image) || new Set();
-        if (image instanceof HTMLImageElement && /^lolo-image[1-4]$/.test(image.id)) ids.add(image.id);
-        const own = sources.get(this.canvas) || new Set();
-        for (const id of ids) {
-          own.add(id);
-          if (this.canvas.isConnected && this.canvas.getClientRects().length) artworkDrawn.add(id);
-        }
-        sources.set(this.canvas, own);
+        record(this.canvas, ids(image));
         return result;
       };
-      window.loloSmokeArtwork = () => artworkDrawn.size;
+      for (const gl of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+        if (!gl) continue;
+        for (const name of ['texImage2D', 'texSubImage2D']) {
+          const upload = gl.prototype[name];
+          gl.prototype[name] = function(...args) {
+            const result = upload.apply(this, args);
+            record(this.canvas, ids(args.at(-1)));
+            return result;
+          };
+        }
+      }
+      const bitmap = window.createImageBitmap;
+      window.createImageBitmap = async function(image, ...args) {
+        const result = await bitmap.call(window, image, ...args);
+        copies.set(result, ids(image));
+        return result;
+      };
+      window.loloSmokeArtwork = () => {
+        for (const el of document.querySelectorAll('body *')) {
+          if (!visible(el)) continue;
+          for (const id of ids(el)) used.add(id);
+          const css = getComputedStyle(el).backgroundImage;
+          if (css !== 'none') for (const img of originals()) if (css.includes(img.src)) used.add(img.id);
+        }
+        return used.size;
+      };
     ` });
   }
+  checkingGame = true;
+  console.log('Checking game preview');
   await send('Page.navigate', { url });
 
   async function evaluate(expression) {
@@ -114,67 +146,59 @@ try {
     } while (Date.now() < expires);
     throw Error(pageError || issue);
   }
-  const state = 'window.LoloGameState?.()';
-  async function coordinates(id) {
-    const query = JSON.stringify(id);
+  async function point(selector, x = .5, y = .5) {
     return waitFor(`(() => {
-      const e = document.getElementById(${query});
+      const e = document.querySelector(${JSON.stringify(selector)});
       if (!e || e.disabled || !e.getClientRects().length || getComputedStyle(e).visibility !== 'visible') return null;
       e.scrollIntoView({block:'nearest'});
-      const {x,y,width,height} = e.getBoundingClientRect();
-      if (width < 10 || height < 10) return null;
-      const p = {x:x+width/2,y:y+height/2};
+      const r = e.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      const p = {x:r.x+r.width*${x}, y:r.y+r.height*${y}};
       return e.contains(document.elementFromPoint(p.x,p.y)) ? p : null;
-    })()`, `The #${id} control is missing or covered.`);
+    })()`, `The player cannot reach ${selector}.`);
   }
-  async function click(id, touch = false) {
-    const p = await coordinates(id);
-    if (touch) {
-      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
-      await sleep(100);
-      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  async function perform(action) {
+    if (action.key) {
+      const {key} = action;
+      const code = action.code ?? (/^[a-z]$/i.test(key) ? 'Key' + key.toUpperCase() : key === ' ' ? 'Space' : key);
+      const params = { key, code };
+      await send('Input.dispatchKeyEvent', {type:'keyDown', ...params, text:key.length === 1 ? key : ''});
+      await sleep(110);
+      await send('Input.dispatchKeyEvent', {type:'keyUp', ...params});
       return;
     }
-    const position = { ...p, button: 'left', clickCount: 1 };
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position });
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position });
-  }
-  async function keyboard(code) {
-    const key = code === 'Space' ? ' ' : code.startsWith('Key') ? code.slice(3).toLowerCase() : code;
-    const windowsVirtualKeyCode = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Space: 32, Enter: 13 }[code] ?? key.toUpperCase().charCodeAt(0);
-    const params = { key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode };
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...params });
-    await sleep(110);
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
+    const start = await point(action.target, action.x, action.y);
+    const end = action.to_x === undefined ? start : await point(action.target, action.to_x, action.to_y);
+    if (action.touch) {
+      await send('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:1});
+      await send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[start]});
+      if (end !== start) await send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[end]});
+      await sleep(80);
+      await send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+    } else {
+      await send('Input.dispatchMouseEvent', {type:'mousePressed', ...start, button:'left', buttons:1, clickCount:1});
+      if (end !== start) await send('Input.dispatchMouseEvent', {type:'mouseMoved', ...end, button:'left', buttons:1});
+      await send('Input.dispatchMouseEvent', {type:'mouseReleased', ...end, button:'left', clickCount:1});
+    }
   }
 
-  await waitFor(`Boolean(window.Phaser?.VERSION === '4.2.1' && window.LoloAudio && ${state})`, 'Phaser, the audio runtime or LoloGameState did not load.', 5500);
-  await click('game-start');
-  await waitFor(`${state}?.active === true && document.querySelector('canvas')?.getClientRects().length > 0`, 'Start did not begin play on a visible canvas.');
-  await waitFor(`LoloAudio.level() > .001 && LoloAudio.musicSource() === "${input.soundtrack ? 'suno' : 'scrimshaw'}"`, 'The soundtrack did not produce audio.', 5000);
-  if (input.effects > 0) {
-    const count = await evaluate('LoloAudio.decodedEffects()');
-    if (count !== input.effects) throw Error('A bundled effect could not be decoded.');
+  const check = 'window.LoloGameCheck()';
+  await waitFor("typeof window.LoloGameCheck === 'function' && [...document.body.children].some(el => el.getClientRects().length)", 'The game did not render or expose its play check.', 5500);
+  for (const action of input.smoke.slice(0, -1)) await perform(action);
+  if (await evaluate(check) !== false) throw Error('The gameplay check must be false before the final player action.');
+  await perform(input.smoke.at(-1));
+  await waitFor(`${check} === true`, 'The final player action did not achieve the declared gameplay result.');
+  if (input.music) {
+    await waitFor(`LoloAudio.level() > .001 && LoloAudio.musicSource() === "${input.soundtrack ? 'suno' : 'scrimshaw'}"`, 'The requested soundtrack did not play.', 5000);
   }
-  const start = await evaluate(state);
-  await keyboard(input.smoke.key);
-  await waitFor(`${state}?.moves > ${Number(start.moves)}`, 'The declared keyboard key did not change gameplay.');
-  await click('game-restart');
-  await waitFor(`${state}?.round > ${Number(start.round)} && ${state}?.moves === 0`, 'Restart did not reset the round.');
-
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  await click(input.smoke.touch, true);
-  await waitFor(`${state}?.moves > 0`, 'The declared touch control did not change gameplay.');
-  await click('game-mute', true);
-  await waitFor(`document.getElementById('game-mute').getAttribute('aria-pressed') === 'true'`, 'Mute did not update its accessible state.');
-  await sleep(350);
-  if (await evaluate('LoloAudio.level()') > .001) throw Error('Mute did not silence the game.');
-  if (input.images) await waitFor(`window.loloSmokeArtwork() === ${input.images}`, 'Draw each supplied game image on the visible canvas during play.');
+  if (input.effects) {
+    await waitFor(`LoloAudio.decodedEffects() === ${input.effects}`, 'A bundled effect could not be decoded.');
+  }
+  if (input.images) await waitFor(`window.loloSmokeArtwork() === ${input.images}`, 'Show the supplied artwork during the play check.');
   if (violation || pageError) throw Error(violation || pageError);
-  console.log('OK: Phaser, gameplay, keyboard, touch, restart and audio');
+  console.log('OK: browser gameplay check passed');
 } catch (error) {
-  console.error(`FAIL: ${String(error.message).replace(/[\r\n]/g, ' ').slice(0, 300)}`);
+  console.error(`${checkingGame ? 'FAIL' : 'BROWSER'}: ${String(error.message).replace(/[\r\n]/g, ' ').slice(0, 300)}`);
   process.exitCode = 1;
 } finally {
   socket?.close();

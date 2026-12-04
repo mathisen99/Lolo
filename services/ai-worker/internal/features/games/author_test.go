@@ -20,7 +20,7 @@ func TestAuthorOutputStaysInWorkspace(t *testing.T) {
 	if err := os.Symlink(other, filepath.Join(dir, "game.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := readAuthored(dir); err == nil || !strings.Contains(err.Error(), "game.json") {
+	if _, _, err := readAuthored(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "game.json") {
 		t.Fatal("accepted a symlink outside of the work directory")
 	}
 }
@@ -64,7 +64,7 @@ func TestLiveCodexGameAuthor(t *testing.T) {
 	}
 	r := Runner{Codex: codex}
 	job := v1.GameJob{
-		Brief: "Build a compact polished game named Signal Orchard about guiding a small maintenance cart along three orchard lanes to catch fallen signal fruit. Use a dark illustrated canopy, golden fruit, on-screen movement controls, and a short original chiptune loop. Make each arrow/touch movement count as a move.",
+		Brief: "Build a compact polished game named Signal Orchard about guiding a small maintenance cart along three orchard lanes to catch fallen signal fruit. Use Preact with DOM controls and no canvas. Make a cart movement change the player-visible lane. Keep it silent.",
 	}
 	reported := 0
 	if status := r.author(ctx, workspace, job, "", func(event v1.GameActivity) error {
@@ -77,9 +77,9 @@ func TestLiveCodexGameAuthor(t *testing.T) {
 	if reported < 3 {
 		t.Fatalf("expected live Codex activity, got %d events", reported)
 	}
-	_, meta, err := readAuthored(workspace)
-	if err != nil || len(meta.Effects) == 0 {
+	_, meta, err := readAuthored(t.Context(), workspace)
+	if err != nil || len(meta.Smoke) == 0 {
 		t.Fatal("invalid Codex output", err)
 	}
-	t.Log("Codex completed a Phaser game with an original soundtrack score")
+	t.Log("Codex completed a browser game with player-input checks")
 }

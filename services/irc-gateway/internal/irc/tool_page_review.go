@@ -71,7 +71,7 @@ func (s *session) resumePages(now time.Time) {
 		if now.UnixMilli() >= p.Expires {
 			continue
 		}
-		if !s.pageAudience(p) || a.active[p.Room] != nil || len(a.queue) > 0 || len(a.active) >= 2 {
+		if !s.pageAudience(p) || len(a.queue) > 0 || len(a.active) >= maxActiveQuestions {
 			pending = append(pending, p)
 			continue
 		}

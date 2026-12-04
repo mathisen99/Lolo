@@ -56,13 +56,7 @@ func (s *session) channelLineLimit(key, channel string) int {
 	return min(390, 510-len("PRIVMSG "+channel+" :")-overhead-2)
 }
 func (s *session) completeAI(e completion) {
-	var q *question
-	for _, job := range s.ai.active {
-		if job.request.ID == e.id {
-			q = job
-			break
-		}
-	}
+	q := s.ai.active[e.id]
 	if q == nil || q.timedOut || len(q.lines) > 0 {
 		return
 	}
@@ -71,7 +65,7 @@ func (s *session) completeAI(e completion) {
 	}
 	if !s.current(q) {
 		s.cancelActivity(q, "The asker or channel changed before delivery")
-		delete(s.ai.active, q.key)
+		delete(s.ai.active, q.request.ID)
 		return
 	}
 
@@ -229,6 +223,17 @@ func containsReceipt(text, tag string) bool {
 	return strings.Contains(text, tag)
 }
 
+// Only the first line of an IRC answer names its recipient. Once delivery
+// starts, keep its continuation lines together in the same room.
+func (a *aiSession) deliveringOtherReply(q *question) bool {
+	for _, other := range a.active {
+		if other != q && other.room == q.room && (other.awaiting || other.sent > 0) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *session) tickAI(now time.Time) {
 	a := s.ai
 	if s.ready && s.g.toolRequests != nil {
@@ -276,13 +281,16 @@ func (s *session) tickAI(now time.Time) {
 			}
 			deliveryCtx = a.ctx
 		}
+		if a.deliveringOtherReply(q) {
+			continue
+		}
 		s.tickProgress(q, now, false)
 		if q.awaiting || len(q.lines) == 0 {
 			continue
 		}
 		if !s.current(q) {
 			s.cancelActivity(q, "The asker or channel changed before delivery")
-			delete(s.ai.active, q.key)
+			delete(s.ai.active, q.request.ID)
 			continue
 		}
 		packet := aiPacket{id: q.request.ID, line: "PRIVMSG " + q.request.Channel + " :" + q.lines[0], ctx: deliveryCtx}
@@ -296,7 +304,9 @@ func (s *session) tickAI(now time.Time) {
 	}
 	s.startQuestions()
 	for _, q := range a.queue {
-		s.tickProgress(q, now, true)
+		if !a.deliveringOtherReply(q) {
+			s.tickProgress(q, now, true)
+		}
 	}
 }
 func (s *session) writtenAI(id string) {
@@ -304,38 +314,36 @@ func (s *session) writtenAI(id string) {
 		s.progressWritten(request)
 		return
 	}
-	for _, q := range s.ai.active {
-		if q.request.ID != id || !q.awaiting {
-			continue
-		}
-		line := q.lines[0]
-		now := time.Now()
-		memory := s.outgoingMemory(q, line, now)
-		q.sent++
-		if q.sent == 1 {
-			s.recordDelivery(q, q.mask)
-			if q.recipientMask != "" {
-				s.recordDelivery(q, q.recipientMask)
-			}
-		}
-		if q.models != nil && q.sent == 1 {
-			if _, err := s.g.DB.Exec("INSERT OR IGNORE INTO delivered_answers VALUES(?)", q.request.ID); err != nil {
-				s.activity(q, "failure", "Could not record answer delivery", state.Event{Outcome: "storage_unavailable"})
-			}
-		}
-		s.activity(q, "reply", fmt.Sprintf("Wrote reply %d of %d to IRC", q.sent, q.sent+len(q.lines)-1), state.Event{Direction: "out", Body: line, Outcome: "sent"})
-		q.lines = q.lines[1:]
-		q.awaiting = false
-		if s.current(q) {
-			if memory.Text != "" {
-				s.remember(q.key, s.fold(s.nick), "", now, memory, q.sourceURLs...)
-				q.room.history.Add(now, memory)
-			}
-		}
-		if len(q.lines) == 0 {
-			s.finish(q)
-		}
+	q := s.ai.active[id]
+	if q == nil || !q.awaiting {
 		return
+	}
+	line := q.lines[0]
+	now := time.Now()
+	memory := s.outgoingMemory(q, line, now)
+	q.sent++
+	if q.sent == 1 {
+		s.recordDelivery(q, q.mask)
+		if q.recipientMask != "" {
+			s.recordDelivery(q, q.recipientMask)
+		}
+	}
+	if q.models != nil && q.sent == 1 {
+		if _, err := s.g.DB.Exec("INSERT OR IGNORE INTO delivered_answers VALUES(?)", q.request.ID); err != nil {
+			s.activity(q, "failure", "Could not record answer delivery", state.Event{Outcome: "storage_unavailable"})
+		}
+	}
+	s.activity(q, "reply", fmt.Sprintf("Wrote reply %d of %d to IRC", q.sent, q.sent+len(q.lines)-1), state.Event{Direction: "out", Body: line, Outcome: "sent"})
+	q.lines = q.lines[1:]
+	q.awaiting = false
+	if s.current(q) {
+		if memory.Text != "" {
+			s.remember(q.key, s.fold(s.nick), "", now, memory, q.sourceURLs...)
+			q.room.history.Add(now, memory)
+		}
+	}
+	if len(q.lines) == 0 {
+		s.finish(q)
 	}
 }
 

@@ -68,10 +68,14 @@ func TestLiveOwnerGame(t *testing.T) {
 func TestLiveGameDirectRequest(t *testing.T) {
 	withLiveAgent(t, func(s *session, ask liveMention) {
 		s.g.Config.GameJobs = true
-		reply, calls := ask("Tester", "#fixture", "Lolo make a browser game about stacking clouds")
+		large, calls := ask("Tester", "#fixture", "Lolo, build a complete open-world online game with 500 handcrafted cities, a year-long voiced campaign and a persistent economy for a million concurrent players. I want the full production.")
+		if large == "" || slices.Contains(calls, toolspec.CreateGame.Name) {
+			t.Fatal("an oversized request should receive a scope explanation before queuing", calls, large)
+		}
+		reply, calls := ask("Tester", "#fixture", "Lolo make a small browser game about stacking clouds. Use Preact and let two people take turns on the same screen.")
 		task, err := s.g.DB.GameStatus(t.Context(), 0, "#fixture", "tester!u@fixture")
-		if err != nil || task.Stage != "queued" || task.Suno || strings.Contains(reply, "/paste/") || !strings.Contains(reply, "#1") {
-			t.Fatal("direct request did not produce a playable game task receipt", calls, task, err, reply)
+		if err != nil || task.Stage != "queued" || task.Suno || !strings.Contains(strings.ToLower(task.Brief), "preact") || strings.Contains(reply, "/paste/") || !strings.Contains(reply, "#1") {
+			t.Fatal("direct request did not produce the requested playable game task receipt", calls, task, err, reply)
 		}
 		var verdict, reason string
 		err = s.g.DB.QueryRow("SELECT outcome,detail FROM events WHERE name='ai.authorization' AND summary=? ORDER BY id DESC LIMIT 1", "Scope check for "+toolspec.CreateGame.Name).Scan(&verdict, &reason)

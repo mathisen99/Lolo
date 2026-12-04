@@ -84,6 +84,9 @@ func (g *Generator) createSong(ctx context.Context, q v1.Request, args map[strin
 		return outcome{}, err
 	}
 	tracks, err := suno.Create(ctx, q.ID, s)
+	if failure, ok := err.(*suno.GenerationFailure); ok {
+		return outcome{result: v1.ToolResult{Data: map[string]any{"retry_available": failure.RetryAvailable, "takes": tracks}}}, err
+	}
 	if err != nil {
 		return outcome{}, err
 	}

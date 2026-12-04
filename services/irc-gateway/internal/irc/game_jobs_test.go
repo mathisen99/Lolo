@@ -56,6 +56,9 @@ func TestBackgroundGameLeavesIRCAndChatResponsive(t *testing.T) {
 	w := scriptedGameWorker{
 		testWorker: &testWorker{calls: make(chan modelCall, 2)},
 		build: func(ctx context.Context, job v1.GameJob, update func(v1.GameUpdate) error) error {
+			if _, limited := ctx.Deadline(); limited {
+				t.Error("gateway imposed a build deadline")
+			}
 			if err := update(v1.GameUpdate{ID: job.ID, Stage: "building"}); err != nil {
 				return err
 			}
@@ -69,6 +72,11 @@ func TestBackgroundGameLeavesIRCAndChatResponsive(t *testing.T) {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-release:
+			}
+			for _, stage := range []string{"testing", "building", "testing", "publishing"} {
+				if err := update(v1.GameUpdate{ID: job.ID, Stage: stage}); err != nil {
+					return err
+				}
 			}
 			return update(v1.GameUpdate{ID: job.ID, Stage: "done", URL: "https://botbin.net/site/aa1234567890", ExpiresAt: time.Now().Add(24 * time.Hour)})
 		},
@@ -123,7 +131,7 @@ func TestBackgroundGameLeavesIRCAndChatResponsive(t *testing.T) {
 	l.end(t)
 	close(release)
 	l = join()
-	if got := l.read(t); !strings.Contains(got, "Game task #1 ready · https://botbin.net/site/aa1234567890") {
+	if got := l.read(t); !strings.Contains(got, "Game task #1 ready · https://botbin.net/site/aa1234567890 · Game build recovered. Codex now repairs failed checks automatically.") {
 		t.Fatal(got)
 	}
 	for expires := time.Now().Add(time.Second); ; time.Sleep(10 * time.Millisecond) {

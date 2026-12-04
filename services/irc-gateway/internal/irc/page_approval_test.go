@@ -39,7 +39,7 @@ func TestChannelPageApproval(t *testing.T) {
 		if err := s.handle(girc.ParseEvent(raw)); err != nil {
 			t.Fatal(err)
 		}
-		return s.ai.active["#room"]
+		return s.ai.active[worker.nextCall(t).q.ID]
 	}
 	tool := func(s *session, q *question, name, phase string, args map[string]string) v1.ToolResult {
 		t.Helper()
@@ -76,7 +76,7 @@ func TestChannelPageApproval(t *testing.T) {
 	s.finish(mod)
 	s = newFixtureSession()
 	s.resumePages(time.Now())
-	build := s.ai.active["#room"]
+	build := s.ai.active[worker.nextCall(t).q.ID]
 	if build == nil || build.mask != "mira!i@home" || build.request.Facts.ApprovedPage != "An interactive color picker" || !build.request.ToolAccess.Has("publish_page", "") || build.request.ToolAccess.Has(toolspec.HostBash.Name, "") {
 		t.Fatalf("invalid approved build: %#v", build)
 	}
@@ -118,7 +118,7 @@ func TestChannelPageApproval(t *testing.T) {
 	}
 	s = newFixtureSession()
 	s.resumePages(time.Now())
-	if s.ai.active["#room"] != nil {
+	if len(s.ai.active) != 0 {
 		t.Fatal("restart duplicated approved build")
 	}
 }

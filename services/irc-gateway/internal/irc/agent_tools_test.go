@@ -28,8 +28,8 @@ func modelChoice(t *testing.T, s *session, ch, mask, name string, args map[strin
 	defer cancel()
 	q := &question{key: key, nick: nick, mask: mask, room: s.info[key], ctx: ctx, stop: cancel, started: time.Now(), request: v1.Request{ID: "fixture", Channel: ch, Tools: true}}
 	s.advertiseTools(q)
-	s.ai.active[key] = q
-	defer delete(s.ai.active, key)
+	s.ai.active[q.request.ID] = q
+	defer delete(s.ai.active, q.request.ID)
 	return executeChoice(t, s, q, name, args)
 }
 func executeChoice(t *testing.T, s *session, q *question, name string, a map[string]string) v1.ToolResult {

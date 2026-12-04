@@ -49,6 +49,17 @@ func (w *testWorker) Paste(ctx context.Context, q v1.Paste) (v1.Link, error) {
 	}
 	return v1.Link{}, errors.New("fixture paste offline")
 }
+func (w *testWorker) nextCall(t *testing.T) modelCall {
+	t.Helper()
+	select {
+	case c := <-w.calls:
+		return c
+	case <-time.After(time.Second):
+		t.Fatal("missing call")
+	}
+	return modelCall{}
+}
+
 func TestChannelRelay(t *testing.T) {
 	g := fixture(t)
 	w := &testWorker{make(chan modelCall, 4), make(chan v1.Paste, 1)}
@@ -63,16 +74,6 @@ func TestChannelRelay(t *testing.T) {
 		if err := s.handle(girc.ParseEvent(raw)); err != nil {
 			t.Fatal(err)
 		}
-	}
-	nextCall := func() modelCall {
-		t.Helper()
-		select {
-		case c := <-w.calls:
-			return c
-		case <-time.After(time.Second):
-			t.Fatal("missing call")
-		}
-		return modelCall{}
 	}
 	complete := func(id string) {
 		t.Helper()
@@ -118,7 +119,7 @@ func TestChannelRelay(t *testing.T) {
 	feed("@batch=old :Mira!i@h PRIVMSG #test-room :Lolo archived")
 	feed(":Lolo!b@local PRIVMSG #test-room :Lolo echo")
 	feed(":Mira!i@h PRIVMSG #test-room :Lolo what color?")
-	first := nextCall()
+	first := w.nextCall(t)
 	data, _ := json.Marshal(first.q)
 	for _, s := range []string{"other room secret", "private text", "archived", "!i@", "bbt_", "Lolo echo"} {
 		if strings.Contains(string(data), s) {
@@ -129,36 +130,29 @@ func TestChannelRelay(t *testing.T) {
 		t.Fatal("missed recent context")
 	}
 	feed(":Rui!i@h PRIVMSG #test-room :Lolo show code")
-	if len(s.ai.queue) != 1 {
-		t.Fatal("second question lost")
+	second := w.nextCall(t)
+	if len(s.ai.active) != 2 || len(s.ai.queue) != 0 {
+		t.Fatal("second same-channel question did not start alongside the first")
+	}
+	const source = "```python\nif True:\n\tprint('[red] https://botbin.net/example-in-source')\n```"
+	second.answer <- v1.Reply{Answer: source, Summary: "Prints one.\nCode example."}
+	complete(second.q.ID)
+	if got := deliver(); !strings.Contains(got, "Rui: Prints one.") {
+		t.Fatal(got)
 	}
 	first.answer <- v1.Reply{Answer: "Blue."}
 	complete(first.q.ID)
+	if got := deliver(); got != "PRIVMSG #test-room :Code example." || len(s.w.aiOut) != 0 {
+		t.Fatalf("interleaved IRC answers: %q, %d more packets", got, len(s.w.aiOut))
+	}
 	if got := deliver(); got != "PRIVMSG #test-room :Mira: Blue." {
-		t.Fatal(got)
-	}
-	s.tickAI(time.Now())
-	second := nextCall()
-	priorReply := false
-	for _, line := range second.q.History {
-		if line.Person == "bot" && line.Text == "Blue." && line.AddressedTo == "Mira" {
-			priorReply = true
-		}
-	}
-	if !priorReply {
-		t.Fatal("queued question lost the preceding answer")
-	}
-	const source = "```python\nif True:\n\tprint('[red] https://botbin.net/example-in-source')\n```"
-	second.answer <- v1.Reply{Answer: source, Summary: "Prints one."}
-	complete(second.q.ID)
-	if got := deliver(); !strings.Contains(got, "Rui: Prints one.") {
 		t.Fatal(got)
 	}
 	if len(w.pastes) != 0 {
 		t.Fatal("gateway chose a publication tool")
 	}
 	feed(":Mira!i@h PRIVMSG #test-room :Lolo pending")
-	stale := nextCall()
+	stale := w.nextCall(t)
 	feed(":Mira!i@h PART #test-room")
 	feed(":Mira!other@x JOIN #test-room")
 	s.completeAI(completion{id: stale.q.ID, reply: v1.Reply{ID: stale.q.ID, Answer: "stale"}})
@@ -186,7 +180,7 @@ func TestChannelRelay(t *testing.T) {
 	// Reply tags supply context. Only a nick mention activates the bot.
 	s.enabled["echo-message"] = true
 	feed(":Rui!i@h PRIVMSG #test-room :Lolo one more?")
-	exchange := nextCall()
+	exchange := w.nextCall(t)
 	exchange.answer <- v1.Reply{Answer: "Try cobalt."}
 	complete(exchange.q.ID)
 	sent := deliver()
@@ -196,7 +190,7 @@ func TestChannelRelay(t *testing.T) {
 		t.Fatal("bare reply triggered Lolo")
 	}
 	feed("@+reply=blue-reply;msgid=r3 :Rui!i@h PRIVMSG #test-room :Lolo, why that color?")
-	follow := nextCall()
+	follow := w.nextCall(t)
 	if follow.q.Ask.ReplyTo == "" || follow.q.Ask.AddressedTo != "Lolo" {
 		t.Fatal("reply link missing")
 	}
@@ -219,15 +213,18 @@ func TestChannelRelay(t *testing.T) {
 	}
 	// A single speaker can ask seven successive questions within a minute.
 	// Each answer gets its own three IRC lines, including queued follow-ups.
+	expected := map[string]bool{}
 	for i := 1; i <= 7; i++ {
+		expected[fmt.Sprintf("Lolo question %d", i)] = true
 		feed(fmt.Sprintf(":Rui!i@h PRIVMSG #test-room :Lolo question %d", i))
 	}
 	for i := 1; i <= 7; i++ {
 		s.tickAI(time.Now())
-		call := nextCall()
-		if want := fmt.Sprintf("Lolo question %d", i); call.q.Ask.Text != want {
-			t.Fatalf("got %q, want %q", call.q.Ask.Text, want)
+		call := w.nextCall(t)
+		if !expected[call.q.Ask.Text] {
+			t.Fatalf("duplicate or unexpected question %q", call.q.Ask.Text)
 		}
+		delete(expected, call.q.Ask.Text)
 		call.answer <- v1.Reply{Answer: "first\nsecond\nthird"}
 		complete(call.q.ID)
 		for _, line := range []string{"Rui: first", "second", "third"} {
@@ -253,7 +250,7 @@ func TestChannelRelay(t *testing.T) {
 	}
 	for _, want := range []struct{ id, name, actor, body string }{
 		{first.q.ID, "ai.question", "Mira", "Lolo what color?"}, {first.q.ID, "ai.generating", "Mira", ""}, {first.q.ID, "ai.reply", "Mira", "Mira: Blue."},
-		{second.q.ID, "ai.queued", "Rui", ""},
+		{second.q.ID, "ai.generating", "Rui", ""},
 		{stale.q.ID, "ai.cancelled", "Mira", ""},
 	} {
 		var actor, body, ch string

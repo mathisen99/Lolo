@@ -23,7 +23,7 @@ func TestToolPolicyRevocationAndSinglePublication(t *testing.T) {
 	s.members[q.key] = map[string]string{"reader": q.mask}
 	q.room = &channelInfo{}
 	s.info[q.key] = q.room
-	s.ai.active[q.key] = q
+	s.ai.active[q.request.ID] = q
 	s.advertiseTools(q)
 	c := v1.ToolCall{RequestID: "req", CallID: "a", Round: 1, Name: "read_page", Operation: "basic", Phase: "authorize"}
 	if s.externalCall(q, c).Status != "ok" {
@@ -119,7 +119,7 @@ func TestSongRecordsHostedAndFallbackLinks(t *testing.T) {
 	s.members[q.key] = map[string]string{"reader": q.mask}
 	q.room = &channelInfo{}
 	s.info[q.key] = q.room
-	s.ai.active[q.key] = q
+	s.ai.active[q.request.ID] = q
 	s.advertiseTools(q)
 
 	call := v1.ToolCall{RequestID: "req", CallID: "song", Name: toolspec.Song.Name, Phase: "authorize", Round: 1}

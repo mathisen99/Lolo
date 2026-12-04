@@ -104,13 +104,12 @@ func (s *session) billNewQuestion(q *question) error {
 	return s.g.DB.BillMention(q.request.ID, q.mask, q.request.Channel, q.started, q.key, q.request.Ask.MessageID)
 }
 func (s *session) enqueueQuestion(q *question) bool {
-	waiting := s.ai.active[q.key] != nil || len(s.ai.active) >= 2
-	if len(s.ai.queue) >= 12 {
-		// Dispatch earlier eligible work before deciding whether this request
-		// would consume a waiting slot. This also preserves FIFO for approvals.
+	if len(s.ai.queue) > 0 {
+		// Give earlier arrivals the first available slots before recording
+		// whether this request has to wait.
 		s.startQuestions()
-		waiting = s.ai.active[q.key] != nil || len(s.ai.active) >= 2
 	}
+	waiting := len(s.ai.active) >= maxActiveQuestions
 	if waiting && len(s.ai.queue) >= 12 {
 		if q.page == nil {
 			s.indexDeclinedMention(q)

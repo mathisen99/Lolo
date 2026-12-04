@@ -80,13 +80,7 @@ func (g *Gateway) toolHandler(ctx context.Context) http.Handler {
 }
 
 func (s *session) toolLookup(req lookup) {
-	var q *question
-	for _, active := range s.ai.active {
-		if active.request.ID == req.call.RequestID {
-			q = active
-			break
-		}
-	}
+	q := s.ai.active[req.call.RequestID]
 	if req.ctx.Err() != nil || q == nil || q.ctx.Err() != nil || !q.request.Tools || q.generated || !s.current(q) {
 		req.reply <- v1.ToolResult{Status: "request_unavailable"}
 		return

@@ -21,6 +21,16 @@ func (s *Store) RecordGameActivity(t GameTask, now time.Time, summary, text stri
 	return insert(s, e)
 }
 
+// Each authoring pass emits game.building, including repairs after detailed
+// Codex activity has reached its display limit.
+func (s *Store) GameHadAnotherBuildPass(task GameTask) (bool, error) {
+	var retried bool
+	err := s.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE component='games'
+		AND request_id=? AND channel=? AND name='game.building' LIMIT 1 OFFSET 1)`,
+		"game-"+strconv.FormatInt(task.Number, 10), task.Room).Scan(&retried)
+	return retried, err
+}
+
 func (s *Store) recordGameStage(tx *sql.Tx, rows *sql.Rows, stage, reason, link string, now time.Time) error {
 	tasks := []GameTask{}
 	for rows.Next() {

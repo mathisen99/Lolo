@@ -59,7 +59,7 @@ func TestKeylessJoinMention(t *testing.T) {
 			if len(w.outgoing) != 0 {
 				t.Fatal("an action ran before the model chose a tool")
 			}
-			s.finish(s.ai.active["#test-room"])
+			s.finish(s.ai.active[call.q.ID])
 		case <-time.After(time.Second):
 			t.Fatalf("mention did not reach model: %s", text)
 		}

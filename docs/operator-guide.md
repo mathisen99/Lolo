@@ -108,7 +108,7 @@ Ask “what do you remember about me?” for first-hand statements from your ver
 
 ### Replies, progress and pastes
 
-Each gateway runs one question per channel and up to two across channels, with twelve waiting. The model first decides whether to participate. It reads the recent channel dialogue and current mention in order and can search older messages to resolve an indirect reference. It then chooses whether to reply and whom to address. A speaker can refer Lolo to someone else’s question without naming its author. A `no_reply` decision ends the turn silently. The dashboard records the decision and routing usage. The gateway verifies the recipient’s identity, applies their presentation preferences, and prefixes the first line of the final answer with their nick. Progress updates go to the channel without tagging participants. The asker authorizes tools and pays for the request.
+Each gateway can run two questions at once, including two in the same channel. Up to twelve more wait in arrival order. A faster answer can arrive first, and the gateway keeps each answer’s IRC lines together. The model first decides whether to participate. It reads the recent channel dialogue and current mention in order and can search older messages to resolve an indirect reference. It then chooses whether to reply and whom to address. A speaker can refer Lolo to someone else’s question without naming its author. A `no_reply` decision ends the turn silently. The dashboard records the decision and routing usage. The gateway verifies the recipient’s identity, applies their presentation preferences, and prefixes the first line of the final answer with their nick. Progress updates go to the channel without tagging participants. The asker authorizes tools and pays for the request.
 
 After the decision to answer, an active tool can prompt one short progress update after 30 seconds. Ordinary queued mentions stay silent until the model has decided to participate. Active updates describe the observed operation without guessing its target. An update expires when that operation finishes. The worker describes ongoing work even when its target is unknown. If an attempt ends before an update reaches the IRC writer, the gateway can ask once more after another 30 seconds, using the current activity. Requests with no observed work stay quiet. A ready answer takes priority.
 
@@ -126,7 +126,7 @@ Revisions use the original viewer URL and expiry. Normal users request fresh app
 
 Ask “Lolo, make a pirate tavern theme in Scrimshaw” to get an instrumental track with a 24-hour Botbin player. For an existing track, ask “Lolo, can you play the score they just fixed?” Lolo can use a raw score link from the room and return a native player for that version. Each request can publish one player. The player synthesizes the score in the browser, with a live piano roll, instrument muting, and a copyable score. The `create_scrimshaw` permission defaults to normal on each network and uses the Botbin page publisher credentials. Requests use no Suno credits.
 
-Anyone with the `create_song` permission (normal by default) can ask for a sung or instrumental Suno track. Lolo uses the channel context for lyrics and style, requests one generation from the connected account, and shares the link for each take. Suno may make two takes and charges its normal generation credits. Lolo waits for finished takes and uploads them to Botbin as public MP3s. For MP3 hosting, install the `suno-downloader` and `botbin` executables on the worker service’s `PATH`. If a take is still processing when the wait expires or an upload fails, Lolo shares its Suno link. Links also appear in the requester's recent request status. The owner can change the tool's minimum role on each network.
+Anyone with the `create_song` permission (normal by default) can ask for a sung or instrumental Suno track. Lolo uses the channel context for lyrics and style, requests a generation from the connected account, and shares links to available takes. If every take of an original song fails or Suno explicitly rejects its content, Lolo can try one new original brief with the same vocal or instrumental format. Both submissions can use credits. A still-processing or completed take keeps its link. A connection error with an uncertain submission stops the retry. Suno may make two takes and charges its normal generation credits. Lolo waits for finished takes and uploads them to Botbin as public MP3s. For MP3 hosting, install the `suno-downloader` and `botbin` executables on the worker service’s `PATH`. If a take is still processing when the wait expires or an upload fails, Lolo shares its Suno link. Links also appear in the requester's recent request status. The owner can change the tool's minimum role on each network.
 
 Lolo selects the newest eligible Suno flagship for text and audio-reference songs. MIDI uses v6-wild, which Suno requires for scores. For new songs, ask for a vocal gender, sounds to exclude, Weirdness and Style Influence (0–100), or Variety (0–4). Lolo can choose settings to fit the request. Ask for Max Mode by name to use its higher credit rate.
 
@@ -146,7 +146,7 @@ The model budget applies across the whole question, including delegated research
 
 Anyone can ask for sources in the question or in a follow-up. Lolo keeps the public links it used with the delivered answer in that channel’s 90-day history.
 
-For an older answer without recorded sources, it can look for corroboration and identify it as a fresh lookup. Independent child tasks receive separate allocations. The coordinator keeps capacity to verify findings, publish and answer. Image generation has its own provider usage. One question per channel and two globally can run concurrently, with space for 12 waiting questions.
+For an older answer without recorded sources, it can look for corroboration and identify it as a fresh lookup. Independent child tasks receive separate allocations. The coordinator keeps capacity to verify findings, publish and answer. Image generation has its own provider usage. Two questions can run concurrently on a gateway, with space for 12 waiting questions.
 
 ### Request activity
 
@@ -353,7 +353,7 @@ A standing request such as “Lolo, always reply to me in English” saves a pre
 
 Ask “Lolo, where can I download you?” for the official Linux packages, “Lolo, where is your repository?” for the project URL, or “Lolo, which lines set the recent-history limit?” for a link to the implementation. The model can search reviewed source and read an exact line range. A worker built from a clean Git checkout links to the full build commit, so later edits on `main` preserve the original citation. A dirty or unstamped build can still cite local paths and line numbers. For an official source archive, builders can supply its verified public commit with `-ldflags="-X lolo.local/ai-worker/internal/features/selfsource.archiveRevision=<full-commit-sha>"` when building the worker.
 
-Lolo can find requests by topic, time order, or a request or message ID, and page through their recorded activity. The activity tool covers seven days on the current network and channel through the moment of lookup. It can confirm that a new public mention has queued during the current answer. The gateway processes one answer per channel at a time and checks that the asker is still present before delivery. It includes public mentions, publicly answered requests, and the asker's own attempts there. It reports recorded tool starts, provider usage, lifecycle events, and recognized outcome codes. Raw commands, logs, arguments, credentials, and tool output are excluded. Earlier requests without message links can still be found by time or request ID.
+Lolo can find requests by topic, time order, or a request or message ID, and page through their recorded activity. The activity tool covers seven days on the current network and channel through the moment of lookup. It shows when a request started or had to wait. It can recover the outcome and unexpired link for a game already announced in this channel. The gateway checks that the asker is still present before delivery. It includes public mentions, publicly answered requests, and the asker's own attempts there. It reports recorded tool starts, provider usage, lifecycle events, and recognized outcome codes. Raw commands, logs, arguments, credentials, and tool output are excluded. Earlier requests without message links can still be found by time or request ID.
 
 ## Development logs
 
@@ -415,26 +415,32 @@ To check the contracts, gateway and worker together from the repository root, ru
 ## Owner browser-game pilot
 
 Mention Lolo in a joined IRC channel and describe the playable game you want.
-For example, “Lolo, can you make a browser game about a fox sorting fireflies?”
+For example, “Lolo, make a two-player memory game we can play on one keyboard. Use Preact.”
 The model can use the owner-only game tool to queue a build and return its task
 number. Ask naturally about that number or your latest game in the same channel.
 Ordinary IRC questions continue while the build runs. Lolo posts the verified
-Botbin link when it is ready. Anyone with the unlisted link can play for 24 hours.
+Botbin link when it is ready. Anyone with the unlisted link can play for 24 hours. If you lose the link, ask for it in the channel where Lolo posted the game.
 
 The game worker authors with GPT-6.2 Sol at high reasoning through the locally
-signed-in Codex CLI. The runtime uses Phaser 4.2.1 for browser gameplay.
-The owner can reference earlier channel artwork in a game request. Lolo snapshots up to four selected PNG, JPEG or GIF files (2 MiB combined) with the queued job. Botbin embeds the originals, and the browser check exercises their use on the game canvas.
+signed-in Codex CLI. Ask for a simple game that fits in one build. Codex chooses
+the controls, renderer and framework, or follows your framework preference.
+It can use browser APIs directly, bundle versioned npm libraries or use the
+viewer’s Phaser global. For a larger production, choose a smaller playable
+version first. The publisher accepts up to 256 KiB of bundled game script,
+64 KiB each of markup and CSS, and 8 MiB for the whole game bundle.
+The owner can reference earlier channel artwork in a game request. Lolo snapshots up to four selected PNG, JPEG or GIF files (2 MiB combined) with the queued job. Botbin embeds the originals, and the browser check exercises their use during play.
 
-Codex has up to 30 minutes for authoring and repairs within a 40-minute build
-deadline. The rest of the build can use the remaining time for testing, audio,
-and publishing.
-The worker tests keyboard and touch actions, restart, and audio before publishing.
-Scrimshaw music plays in the browser. The worker can generate up to four ElevenLabs
+When the publisher or browser finds a problem in a game, Codex receives the
+failed check and repairs the same files. This repeats until the checks pass,
+with no fixed number of repairs or overall build timer.
+The worker exercises the game’s declared player inputs in Chrome and checks that the final action changes gameplay. A game can be silent, supply its own audio or use Scrimshaw music. The worker can generate up to four ElevenLabs
 effects per game. Missing effects use local synthesis. Ask for a Suno soundtrack
 in your request to use Suno with Scrimshaw as the fallback.
 
+Up to four game builds can wait per network. Workers sharing the local game scratch directory serialize builds with a file lock.
+
 Enable the pilot with `LOLO_GAME_JOBS=1` in the gateway environment. Configure
-the worker's private `game-worker.env` with absolute `LOLO_GAME_CODEX`,
+build-time HTTPS access to esm.sh for npm imports. Set up the worker's private `game-worker.env` with absolute `LOLO_GAME_CODEX`,
 `LOLO_GAME_CHROME`, and `LOLO_GAME_NODE` paths and an optional
 `ELEVENLABS_API_KEY`. The Codex CLI needs a local ChatGPT login. The worker
 uses its existing Botbin publisher credentials. Lolo’s normal model routing

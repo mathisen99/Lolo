@@ -116,7 +116,7 @@ func (s *session) startHistory(j toolJob, args map[string]string) {
 		return
 	}
 	// Two active questions can each submit their full permitted tool budget.
-	if len(s.historyPending) >= 2*modelpolicy.MaxTools {
+	if len(s.historyPending) >= maxActiveQuestions*modelpolicy.MaxTools {
 		s.toolDone(j, v1.ToolResult{Status: "limit"})
 		return
 	}
@@ -158,7 +158,7 @@ func (s *session) finishHistory(done historyResult) {
 	j := read.job
 	q := j.q
 	result := v1.ToolResult{Status: "request_unavailable"}
-	if j.ctx.Err() == nil && q.ctx.Err() == nil && s.ai.active[q.key] == q && !q.generated && s.current(q) {
+	if j.ctx.Err() == nil && q.ctx.Err() == nil && s.ai.active[q.request.ID] == q && !q.generated && s.current(q) {
 		switch {
 		case !s.grants(q).Has(toolspec.History.Name, read.scope) || q.request.ToolAccess != nil && !q.request.ToolAccess.Has(toolspec.History.Name, read.scope):
 			result.Status = "not_permitted"

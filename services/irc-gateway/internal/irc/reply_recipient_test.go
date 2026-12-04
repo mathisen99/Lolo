@@ -99,7 +99,7 @@ func TestUndecidedMentionNeverEmitsProgress(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("missing model request")
 	}
-	q := s.ai.active["#here"]
+	q := s.ai.active[c.q.ID]
 	for _, queued := range []bool{true, false} {
 		s.tickProgress(q, q.started.Add(time.Minute), queued)
 	}

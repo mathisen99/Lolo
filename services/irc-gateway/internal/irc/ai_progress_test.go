@@ -57,13 +57,15 @@ func TestProgressAndFinalDelivery(t *testing.T) {
 	if c.q.Facts.ReplyPreferences["language"] != "English" {
 		t.Fatal(c.q.Facts)
 	}
-	q := s.ai.active["#test-room"]
+	q := s.ai.active[c.q.ID]
 	q.models = &questionModels{} // The model has selected an active reply.
 	q.executions = map[string]execution{"tool-1": {name: toolspec.Image.Name, operation: "create"}}
 	s.tickAI(q.started.Add(activeProgressDelay - time.Millisecond))
 	if q.progress.ctx != nil {
 		t.Fatal("fast replies started progress")
 	}
+	feed(":Lee!i@host PRIVMSG #test-room :Lolo hello")
+	w.nextCall(t)
 	feed(":Rui!i@host PRIVMSG #test-room :Lolo check the receipts")
 	s.tickAI(q.started.Add(activeProgressDelay))
 	if q.progress.ctx == nil || s.ai.queue[0].progress.ctx != nil {
@@ -143,7 +145,7 @@ func TestSuppressLateProgress(t *testing.T) {
 		}
 	}
 	c := <-w.calls
-	q := s.ai.active["#test-room"]
+	q := s.ai.active[c.q.ID]
 	q.executions = map[string]execution{"lookup": {name: "read_page"}}
 	s.tickAI(q.started.Add(progressDelay))
 	<-w.notes
@@ -179,8 +181,7 @@ func TestSlowLookupReconsidersUnsentProgress(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			<-w.calls
-			q := s.ai.active["#here"]
+			q := s.ai.active[w.nextCall(t).q.ID]
 			q.executions = map[string]execution{"search": {name: toolspec.Search.Name}}
 			now := q.started.Add(activeProgressDelay)
 			attempt := func(wantTool, response string) {
@@ -246,7 +247,7 @@ func TestQuickClarificationOnlyDeliversAnswer(t *testing.T) {
 		}
 	}
 	c := <-w.calls
-	q := s.ai.active["#test-room"]
+	q := s.ai.active[c.q.ID]
 	for _, elapsed := range []time.Duration{4 * time.Second, activeProgressDelay, progressDelay, progressDelay + time.Second} {
 		s.tickAI(q.started.Add(elapsed))
 		if q.progress.ctx != nil {
@@ -308,8 +309,7 @@ func TestProgressExpiresWithObservedCall(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	<-w.calls
-	q := s.ai.active["#test-room"]
+	q := s.ai.active[w.nextCall(t).q.ID]
 	now := q.started.Add(activeProgressDelay)
 	q.executions = map[string]execution{
 		"import": {name: toolspec.Files.Name, operation: "import", start: q.started, done: true, target: "https://files.botbin.net/fixture"},

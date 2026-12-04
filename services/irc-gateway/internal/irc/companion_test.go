@@ -23,7 +23,7 @@ func TestCompanionPasteKeepsThreeChannelThoughtsAndOneReceipt(t *testing.T) {
 	defer cancel()
 	q := &question{key: "#room", nick: "Mira", mask: "mira!u@host", room: s.info["#room"], started: time.Now(), ctx: ctx, stop: cancel, request: v1.Request{ID: "companion", Tools: true, Channel: "#room", Ask: v1.Line{Speaker: "Mira"}}}
 	q.room.history = s.recentHistory(q.key, "", time.Now(), time.Now())
-	s.ai.active[q.key] = q
+	s.ai.active[q.request.ID] = q
 	s.advertiseTools(q)
 	const link = "https://botbin.net/paste/example"
 	c := v1.ToolCall{Name: "create_paste", Round: 1, CallID: "paste", Phase: "authorize", Operation: "companion"}

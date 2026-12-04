@@ -66,11 +66,6 @@ func (r *Runner) Run(ctx context.Context, job v1.GameJob, report func(v1.GameUpd
 			return fail("unavailable")
 		}
 	}
-	// Give Codex and its one repair pass a shared budget, leaving time for sound and publishing.
-	authorCtx, stopAuthor := context.WithTimeout(ctx, v1.GameAuthorTimeout)
-	defer stopAuthor()
-	var bundle botbin.GameBundle
-	var meta gameMeta
 	var issue string
 	var activity func(v1.GameActivity) error
 	if job.IncludeActivity {
@@ -86,8 +81,8 @@ func (r *Runner) Run(ctx context.Context, job v1.GameJob, report func(v1.GameUpd
 			return report(v1.GameUpdate{ID: job.ID, Activity: &event})
 		}
 	}
-	for range 2 {
-		if phase("building") != nil {
+	for {
+		if ctx.Err() != nil || phase("building") != nil {
 			return fail("unavailable")
 		}
 		if issue != "" && activity != nil {
@@ -95,38 +90,54 @@ func (r *Runner) Run(ctx context.Context, job v1.GameJob, report func(v1.GameUpd
 				return fail("unavailable")
 			}
 		}
-		if reason := r.author(authorCtx, dir, job, issue, activity); reason != "" {
+		if reason := r.author(ctx, dir, job, issue, activity); reason != "" {
 			return fail(reason)
 		}
-		if phase("testing") != nil {
-			return fail("unavailable")
-		}
-		bundle, meta, err = readAuthored(dir)
-		bundle.Images = job.Images
+		result, err := r.validateAndPublish(ctx, dir, job, phase)
 		if err == nil {
-			err = r.testBundle(ctx, dir, bundle, meta)
-			var invalid botbin.InvalidGame
-			if err != nil && !errors.As(err, &invalid) {
-				return fail("botbin")
+			return result
+		}
+		var invalid botbin.InvalidGame
+		if !errors.As(err, &invalid) {
+			if errors.Is(err, errBrowserUnavailable) {
+				return fail("unavailable")
 			}
+			return fail("botbin")
 		}
-		if err == nil {
-			break
-		}
-		issue = err.Error()
+		issue = invalid.Error()
+		slog.Info("Returning game validation issue to Codex", "job", job.ID, "check", issue)
 	}
-	stopAuthor()
+}
+
+// A definite source rejection goes back to the author. A lost publication
+// response leaves the gateway to reconcile the receipt under the same job ID.
+func (r *Runner) validateAndPublish(ctx context.Context, dir string, job v1.GameJob, phase func(string) error) (v1.GameUpdate, error) {
+	var result v1.GameUpdate
+	bundle, meta, err := readAuthored(ctx, dir)
+	if errors.Is(err, errModuleUnavailable) {
+		return v1.GameUpdate{ID: job.ID, Stage: "unavailable"}, nil
+	}
+	if errors.Is(err, errGameScope) {
+		return v1.GameUpdate{ID: job.ID, Stage: "failed", Reason: v1.GameReasonScope}, nil
+	}
 	if err != nil {
-		slog.Info("Game validation failed", "job", job.ID, "check", issue)
-		return fail("validation")
+		return result, botbin.InvalidGame(err.Error())
 	}
-	if phase("audio") != nil {
-		return fail("unavailable")
+	unavailable := v1.GameUpdate{ID: job.ID, Stage: "unavailable"}
+	if phase("testing") != nil {
+		return unavailable, nil
+	}
+	bundle.Images = job.Images
+	if err := r.testBundle(ctx, dir, bundle, meta, job.Suno); err != nil {
+		return result, err
+	}
+	if (job.Suno || len(meta.Effects) > 0) && phase("audio") != nil {
+		return unavailable, nil
 	}
 	bundle.Effects = make(map[string][]byte)
 	for _, effect := range meta.Effects {
 		if ctx.Err() != nil {
-			return fail("unavailable")
+			return unavailable, nil
 		}
 		audio, credits, err := r.Effects.Effect(ctx, effect.Text, effect.Seconds)
 		if err == nil {
@@ -137,23 +148,28 @@ func (r *Runner) Run(ctx context.Context, job v1.GameJob, report func(v1.GameUpd
 		}
 	}
 	if job.Suno && ctx.Err() == nil {
+		if strings.TrimSpace(meta.SunoStyle) == "" {
+			meta.SunoStyle = "Instrumental soundtrack for " + meta.Title
+		}
 		bundle.Soundtrack = gameSoundtrack(ctx, job.ID, meta)
 	}
 	if len(bundle.Effects) != 0 || len(bundle.Soundtrack) != 0 {
 		if phase("testing") != nil {
-			return fail("unavailable")
+			return unavailable, nil
 		}
 		// Check playback of the final bundled audio, keeping independently working assets.
-		if err := r.testBundle(ctx, dir, bundle, meta); err != nil {
+		if err := r.testBundle(ctx, dir, bundle, meta, job.Suno); err != nil {
 			slog.Info("Game audio validation fell back", "job", job.ID, "check", err)
 			if len(bundle.Soundtrack) != 0 {
 				bundle.Soundtrack = nil
-				err = r.testBundle(ctx, dir, bundle, meta)
+				if len(bundle.Effects) != 0 {
+					err = r.testBundle(ctx, dir, bundle, meta, job.Suno)
+				}
 			}
 			if err != nil {
 				bundle.Effects = nil
-				if err := r.testBundle(ctx, dir, bundle, meta); err != nil {
-					return fail("validation")
+				if err := r.testBundle(ctx, dir, bundle, meta, job.Suno); err != nil {
+					return result, err
 				}
 			}
 		}
@@ -168,25 +184,21 @@ func (r *Runner) Run(ctx context.Context, job v1.GameJob, report func(v1.GameUpd
 		reason = "local_effects"
 	}
 	if phase("publishing") != nil {
-		return fail("unavailable")
+		return unavailable, nil
 	}
 	receipt, err := r.Publisher.Publish(ctx, job.ID, bundle)
 	if err != nil {
-		slog.Info("Game publication will be reconciled", "job", job.ID, "error", err)
-		return fail("botbin")
+		return result, err
 	}
-	return published(job.ID, receipt, reason)
+	return published(job.ID, receipt, reason), nil
 }
 
-func (r *Runner) testBundle(ctx context.Context, dir string, bundle botbin.GameBundle, meta gameMeta) error {
+func (r *Runner) testBundle(ctx context.Context, dir string, bundle botbin.GameBundle, meta gameMeta, music bool) error {
 	preview, err := r.Publisher.Preview(ctx, bundle)
 	if err != nil {
 		return err
 	}
-	if err := r.smoke(ctx, dir, preview, meta, len(bundle.Effects), len(bundle.Soundtrack) > 0, len(bundle.Images)); err != nil {
-		return botbin.InvalidGame(err.Error())
-	}
-	return nil
+	return r.smoke(ctx, dir, preview, meta, len(bundle.Effects), len(bundle.Soundtrack) > 0, music || bundle.Score != publisherScore, len(bundle.Images))
 }
 
 func (r *Runner) Receipt(ctx context.Context, id string) (v1.GameUpdate, error) {

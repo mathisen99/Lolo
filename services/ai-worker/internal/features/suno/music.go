@@ -90,6 +90,18 @@ func invoke[T any](ctx context.Context, session caller, name string, args map[st
 			item = candidate
 			return true, nil
 		}
+		if name == "audio-create" {
+			code := responseError.Code
+			if code == "" {
+				code = responseError.Error
+			}
+			switch strings.ToLower(code) {
+			case "copyright_rejected", "copyright_violation", "copyright_infringement":
+				return true, errors.New("suno_copyright_rejected")
+			case "content_rejected", "content_moderated", "content_policy_violation", "moderation_blocked":
+				return true, errors.New("suno_content_rejected")
+			}
+		}
 		if providerCode.MatchString(responseError.Code) {
 			return true, errors.New("suno_" + responseError.Code)
 		}
@@ -144,11 +156,7 @@ func Create(ctx context.Context, request string, s Song) ([]Track, error) {
 	return generate(ctx, session, request, s)
 }
 
-func generate(ctx context.Context, session caller, request string, s Song) ([]Track, error) {
-	args, err := creationArgs(ctx, session, request, s)
-	if err != nil {
-		return nil, err
-	}
+func submit(ctx context.Context, session caller, args map[string]any, title string) ([]Track, error) {
 	create, cancelCreate := context.WithTimeout(ctx, 75*time.Second)
 	submitted, err := call(create, session, "audio-create", args)
 	cancelCreate()
@@ -168,7 +176,7 @@ func generate(ctx context.Context, session caller, request string, s Song) ([]Tr
 		if !v1.SongURL(link) {
 			return nil, errors.New("suno_invalid_creation_receipt")
 		}
-		tracks[i] = Track{Title: s.Title, Status: "submitted", URL: link}
+		tracks[i] = Track{Title: title, Status: "submitted", URL: link}
 	}
 	// Retain the Suno links if the wait expires before the MP3s are ready.
 	wait, cancel := context.WithTimeout(ctx, takeCompletionTimeout)
@@ -194,6 +202,9 @@ func generate(ctx context.Context, session caller, request string, s Song) ([]Tr
 			}
 		}
 		if !slices.ContainsFunc(tracks, func(t Track) bool { return t.Status == "submitted" || t.Status == "streaming" }) {
+			if !slices.ContainsFunc(tracks, func(t Track) bool { return t.Status == "complete" }) {
+				return tracks, errors.New("suno_all_takes_failed")
+			}
 			return tracks, nil
 		}
 		select {

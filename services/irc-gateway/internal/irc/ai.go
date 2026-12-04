@@ -54,9 +54,12 @@ type completion struct {
 	reply v1.Reply
 	err   error
 }
+
+const maxActiveQuestions = 2
+
 type aiSession struct {
 	ctx           context.Context
-	active        map[string]*question
+	active        map[string]*question // keyed by request ID
 	queue         []*question
 	events        chan completion
 	lastPrune     time.Time
@@ -127,7 +130,7 @@ func (s *session) startQuestions() {
 			s.activity(q, "expired", "The question expired in the queue", state.Event{Level: "WARN", Outcome: "expired"})
 			continue
 		}
-		if a.active[q.key] != nil || len(a.active) >= 2 {
+		if len(a.active) >= maxActiveQuestions {
 			kept = append(kept, q)
 			continue
 		}
@@ -187,7 +190,7 @@ func (s *session) startQuestions() {
 			q.request.History = q.room.history.Select(time.Now(), q.started, q.request.Ask.MessageID, historyBytes)
 			s.includeParent(q)
 		}
-		a.active[q.key] = q
+		a.active[q.request.ID] = q
 		s.activity(q, "generating", "Requested an answer from the AI worker", state.Event{Detail: fmt.Sprintf("Context: %d recent channel lines", len(q.request.History)), Outcome: "generating"})
 		s.generate(q)
 
@@ -195,7 +198,11 @@ func (s *session) startQuestions() {
 	clear(a.queue[len(kept):])
 	a.queue = kept
 }
-func (s *session) finish(q *question) { s.closeModelRuns(q); q.stop(); delete(s.ai.active, q.key) }
+func (s *session) finish(q *question) {
+	s.closeModelRuns(q)
+	q.stop()
+	delete(s.ai.active, q.request.ID)
+}
 func (s *session) closeModelRuns(q *question) {
 	if q.page != nil {
 		if err := s.g.DB.EndPageBuild(q.page.ID, q.request.ID, v1.PageURL(q.pasteURL)); err != nil {
@@ -225,7 +232,7 @@ func (s *session) checkAudience() {
 	for _, q := range s.ai.active {
 		if !s.current(q) {
 			s.cancelActivity(q, "The asker or intended recipient left, changed identity, or became ineligible")
-			delete(s.ai.active, q.key)
+			delete(s.ai.active, q.request.ID)
 		}
 	}
 }

@@ -50,7 +50,7 @@ func addUsage(total *v1.Usage, u v1.Usage) {
 	total.Reasoning += u.Reasoning
 }
 func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.ResponseNewParams) v1.Reply {
-	ctx = suno.WithSourceUploads(ctx)
+	ctx = suno.WithSongRequest(ctx)
 	if q.HostShell {
 		ctx = context.WithValue(ctx, hostSongSourcesKey{}, make(map[string]bool))
 	}

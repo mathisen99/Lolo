@@ -38,7 +38,7 @@ What you can ask for depends on which services are connected and what your IRC r
 ### Making things
 
 - **Images and music.** Draw or edit an image, animate a GIF or make an SVG. Play a shared Scrimshaw score, compose a new one, or make a Suno song from a prompt, audio or MIDI, with or without vocals. [Images](docs/operator-guide.md#images-documents-and-python) · [Music](docs/operator-guide.md#music-and-scores)
-- **Pastes, pages and games.** Share code as a paste, request a page, check approval or revise it at the same URL. The owner can also build a 2D browser game and track its progress. [Pages](docs/operator-guide.md#interactive-pages-and-revisions) · [Games](docs/operator-guide.md#owner-browser-game-pilot)
+- **Pastes, pages and games.** Share code as a paste, request a page, check approval or revise it at the same URL. The owner can ask Codex to build a simple browser game in one go, choose a preferred framework and track the build. [Pages](docs/operator-guide.md#interactive-pages-and-revisions) · [Games](docs/operator-guide.md#owner-browser-game-pilot)
 
 ### Running a channel
 
@@ -69,7 +69,7 @@ To build from source on Linux, use Go 1.27.4 or newer. On first startup, provide
 | `OPENAI_MODEL` | Worker fallback for requests received without a gateway model profile. Defaults to `gpt-6.2-sol` with medium reasoning. Current gateways supply their SQLite-backed network default and authorize per-question overrides. |
 | `OPENAI_IMAGE_MODEL` | Default image model for automatic selection, initially `gpt-image-2.6-flare`. The image tool can explicitly select Flare or Sunburst. |
 | `LOLO_PYTHON_VENV` | Absolute path to a prepared Python venv for sandboxed calculation and file generation. Manual workers need this set for those operations. Source-checkout units use `~/Projects/Lolo/.venv`. Packaged units use `~/.local/share/lolo/venv`. |
-| `LOLO_GAME_CODEX`, `LOLO_GAME_CHROME`, `LOLO_GAME_NODE` | Absolute executable paths for the optional game worker. It needs a local Codex ChatGPT login, a headless browser, Node.js and the two Botbin credentials. Enable the game tools on the gateway too. |
+| `LOLO_GAME_CODEX`, `LOLO_GAME_CHROME`, `LOLO_GAME_NODE` | Absolute executable paths for the optional game worker. It needs a local Codex ChatGPT login, a headless browser, Node.js and the two Botbin credentials. Enable the game tools on the gateway too. Bundling npm dependencies requires build-time HTTPS access to esm.sh. |
 
 The pinned OpenAI Go client also honors SDK-level organization and project settings (`OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`) and `OPENAI_CUSTOM_HEADERS`. Lolo sets the provider base URL to `https://api.openai.com/v1/` in code. [Worker client construction](services/ai-worker/internal/openai/generate.go)
 
@@ -116,7 +116,7 @@ The gateway checks the identity of the person who asked. A normal member can use
 | Documents, code and data | `read_attachment`, `work_file`, `run_python`, `create_paste` | Members can inspect shared attachments, transform request files, run offline Python and publish a file or paste. Python needs the sandbox environment. Its bounded network reads start at owner. |
 | Artwork and music | `make_image`, `create_song`, `create_scrimshaw` | Members can create or edit images, generate songs through the connected Suno account, or open shared and original Scrimshaw scores in Botbin’s dedicated music player. |
 | Interactive pages | `request_page_approval`, `request_page_revision`, `page_request_status`, `review_page_request`, `publish_page`, `revise_page` | Members can request a build or change and check their requests. Admins can review pending requests, publish directly, or preview and commit a revision. Approval authorizes one specific build or change. Requires the Botbin publisher. |
-| Games | `create_game`, `read_game_task` | The owner can queue a single-player game and check its build or publication status when the game worker is configured. |
+| Games | `create_game`, `read_game_task` | With the game worker configured, the owner can queue a small browser game and check its build or publication status in the originating channel. |
 | Feeds and social accounts | `read_feed`, `search_feed_archive`, `manage_feed_watches` | Members can read a feed or search this room’s observed news. Admins can create, inspect, edit, pause, resume or remove ongoing news and social watches. |
 | Lolo’s code and activity | `inspect_source`, `task_activity`, `bot_status` | Members can get the repository and version, inspect reviewed source, check recent tool activity in this channel, and look up connection and delivery status. |
 | Models and spending | `model_info`, `model_settings`, `get_usage` | Members can inspect model choices, their grants and their spending. The owner can set defaults, grant or revoke model allowances, and inspect other users’ or network-wide usage. |

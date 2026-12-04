@@ -1,6 +1,7 @@
 package unixhttp
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -40,13 +41,28 @@ func (c *Client) stream(ctx context.Context, path string, in any, limit int64, c
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return ErrEndpointMissing
-	}
-	if resp.StatusCode != 200 {
-		return errors.New("service request failed")
-	}
 	return consume(json.NewDecoder(io.LimitReader(resp.Body, limit)))
+}
+
+// StreamLines reads NDJSON until consume reports a terminal event. Each line is
+// bounded independently so long-running jobs can keep reporting their stages.
+func (c *Client) StreamLines(ctx context.Context, path string, in any, consume func([]byte) (bool, error)) error {
+	resp, err := c.post(ctx, path, in)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	lines := bufio.NewScanner(resp.Body)
+	for lines.Scan() {
+		done, err := consume(lines.Bytes())
+		if err != nil || done {
+			return err
+		}
+	}
+	if err := lines.Err(); err != nil {
+		return err
+	}
+	return io.ErrUnexpectedEOF
 }
 
 func (c *Client) post(ctx context.Context, path string, in any) (*http.Response, error) {
@@ -62,6 +78,13 @@ func (c *Client) post(ctx context.Context, path string, in any) (*http.Response,
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, errors.New("service unavailable")
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, ErrEndpointMissing
+		}
+		return nil, errors.New("service request failed")
 	}
 	return resp, nil
 }

@@ -44,23 +44,16 @@ func (c *Client) Paste(ctx context.Context, q v1.Paste) (r v1.Link, err error) {
 
 func (c *Client) RunGame(ctx context.Context, job v1.GameJob, report func(v1.GameUpdate) error) error {
 	path := v1.GameRequestPath + "?" + v1.GameActivityQuery + "=1"
-	return c.Stream(ctx, path, job, func(d *json.Decoder) error {
-		for range 24 + v1.MaxGameActivities {
-			var update v1.GameUpdate
-			if err := d.Decode(&update); err != nil {
-				return err
-			}
-			if update.ID != job.ID {
-				return errors.New("worker game ID mismatch")
-			}
-			if err := report(update); err != nil {
-				return err
-			}
-			if update.Stage == "done" || update.Stage == "failed" || update.Stage == "busy" || update.Stage == "unavailable" {
-				return nil
-			}
+	return c.StreamLines(ctx, path, job, func(line []byte) (bool, error) {
+		var update v1.GameUpdate
+		if err := json.Unmarshal(line, &update); err != nil {
+			return false, err
 		}
-		return errors.New("worker game event limit")
+		if update.ID != job.ID {
+			return false, errors.New("worker game ID mismatch")
+		}
+		done := update.Stage == "done" || update.Stage == "failed" || update.Stage == "busy" || update.Stage == "unavailable"
+		return done, report(update)
 	})
 }
 

@@ -82,7 +82,7 @@ func read(f file, start, last int) v1.ToolResult {
 func Inspect(action, query, path, start string) v1.ToolResult {
 	if action == "repository" {
 		if query != "" || path != "" || start != "" {
-			return v1.ToolResult{Status: "invalid_arguments"}
+			return v1.ToolResult{Status: "invalid_arguments", Data: "For repository, leave query, path and start empty."}
 		}
 		downloads := repository + "/releases/latest"
 		return v1.ToolResult{
@@ -97,7 +97,7 @@ func Inspect(action, query, path, start string) v1.ToolResult {
 		if bounded {
 			n, err := strconv.Atoi(through)
 			if first == "" || err != nil || n < 1 {
-				return v1.ToolResult{Status: "invalid_arguments"}
+				return v1.ToolResult{Status: "invalid_arguments", Data: "A read range needs positive first and last line numbers."}
 			}
 			start, last = first, n
 		}
@@ -105,36 +105,33 @@ func Inspect(action, query, path, start string) v1.ToolResult {
 	if start != "" {
 		n, err := strconv.Atoi(start)
 		if err != nil || n < 1 || n > last {
-			return v1.ToolResult{Status: "invalid_arguments"}
+			return v1.ToolResult{Status: "invalid_arguments", Data: "Use a positive one-based start position. A read range must end at or after its start."}
 		}
 		position = n
 	}
 	query = strings.TrimSpace(query)
 	var pattern *regexp.Regexp
 	if len(query) > 256 || len(path) > 256 {
-		return v1.ToolResult{Status: "invalid_arguments"}
+		return v1.ToolResult{Status: "invalid_arguments", Data: "query and path each fit in 256 bytes."}
 	}
 	switch action {
 	case "list":
 		query = strings.ToLower(query)
-		if path != "" {
-			return v1.ToolResult{Status: "invalid_arguments"}
-		}
 	case "search":
 		if query == "" {
-			return v1.ToolResult{Status: "invalid_arguments"}
+			return v1.ToolResult{Status: "invalid_arguments", Data: "Supply a search expression in query. Use list to browse a directory."}
 		}
 		var err error
 		pattern, err = regexp.Compile("(?i)" + query)
 		if err != nil {
-			return v1.ToolResult{Status: "invalid_search_pattern"}
+			return v1.ToolResult{Status: "invalid_search_pattern", Data: "Use a Go regular expression, or search for a word in the source."}
 		}
 	case "read":
 		if path == "" || query != "" {
-			return v1.ToolResult{Status: "invalid_arguments"}
+			return v1.ToolResult{Status: "invalid_arguments", Data: "For read, provide an exact listed file in path and leave query empty."}
 		}
 	default:
-		return v1.ToolResult{Status: "invalid_arguments"}
+		return v1.ToolResult{Status: "invalid_arguments", Data: "action must be repository, list, search or read."}
 	}
 	files, err := snapshot()
 	if err != nil {
@@ -165,16 +162,16 @@ filesLoop:
 			}
 			continue
 		}
+		if path != "" && f.Path != path && !strings.HasPrefix(f.Path, strings.TrimSuffix(path, "/")+"/") {
+			continue
+		}
+		matchedPath = true
 		if action == "list" {
 			if strings.Contains(strings.ToLower(f.Path), query) && !add(entry{Path: f.Path}) {
 				break
 			}
 			continue
 		}
-		if path != "" && f.Path != path && !strings.HasPrefix(f.Path, strings.TrimSuffix(path, "/")+"/") {
-			continue
-		}
-		matchedPath = true
 		for i, line := range f.Lines {
 			if !pattern.MatchString(line) {
 				continue

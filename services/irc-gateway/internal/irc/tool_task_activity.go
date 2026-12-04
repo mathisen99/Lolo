@@ -59,5 +59,10 @@ func (s *session) taskActivity(j toolJob, a map[string]string) v1.ToolResult {
 	if err != nil {
 		return v1.ToolResult{Status: "unavailable"}
 	}
-	return v1.ToolResult{Status: "ok", Count: len(log.Events), Data: log}
+	result := v1.ToolResult{Status: "ok", Count: len(log.Events), Data: log}
+	if log.Game != nil && log.Game.ViewerURL != "" {
+		q.knownLinks = append(q.knownLinks, log.Game.ViewerURL)
+		result.SourceURLs = []string{log.Game.ViewerURL}
+	}
+	return result
 }

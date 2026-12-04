@@ -54,7 +54,7 @@ func (s *session) finishMarket(done marketResult) {
 	ex.done = true
 	j.q.executions[j.call.CallID] = ex
 	j.q.stopProgressForTool(j.call.CallID)
-	if j.ctx.Err() != nil || j.q.ctx.Err() != nil || s.ai.active[j.q.key] != j.q || j.q.generated || !s.current(j.q) || !s.grants(j.q).Has(j.call.Name, done.op) {
+	if j.ctx.Err() != nil || j.q.ctx.Err() != nil || s.ai.active[j.q.request.ID] != j.q || j.q.generated || !s.current(j.q) || !s.grants(j.q).Has(j.call.Name, done.op) {
 		done.result = v1.ToolResult{Status: "not_permitted"}
 	}
 	s.marketToolDone(j, done.op, done.result)

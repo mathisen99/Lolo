@@ -1,17 +1,15 @@
 package v1
 
 import (
-	"fmt"
 	"regexp"
 	"time"
 )
 
 const (
-	GameAuthorTimeout = 30 * time.Minute
-	GameTimeout       = GameAuthorTimeout + 10*time.Minute
-
+	// Older workers and stored task histories can report these deadlines.
 	GameReasonAuthorTimeout = "author_timeout"
 	GameReasonBuildTimeout  = "build_timeout"
+	GameReasonScope         = "game_too_large"
 )
 
 const MaxGameImages = 4
@@ -61,6 +59,8 @@ func (u GameUpdate) Published() bool {
 // GameFailureText describes terminal game outcomes for IRC and dashboard readers.
 func GameFailureText(reason string) string {
 	switch reason {
+	case GameReasonScope:
+		return "The requested game is too large for one build. Choose a smaller playable version."
 	case "codex_auth":
 		return "Codex needs a ChatGPT login."
 	case "codex_limit":
@@ -72,9 +72,9 @@ func GameFailureText(reason string) string {
 	case "botbin":
 		return "Botbin publication could not be confirmed."
 	case GameReasonAuthorTimeout:
-		return fmt.Sprintf("Codex reached its %d-minute authoring deadline.", GameAuthorTimeout/time.Minute)
+		return "Codex reached its 30-minute authoring deadline."
 	case GameReasonBuildTimeout:
-		return fmt.Sprintf("The %d-minute game build deadline expired.", GameTimeout/time.Minute)
+		return "The 40-minute game build deadline expired."
 	case "timeout":
 		return "The game reached a time limit."
 	case "not_permitted":

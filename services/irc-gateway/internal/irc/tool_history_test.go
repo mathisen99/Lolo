@@ -25,7 +25,7 @@ func TestHistorySearchAcrossLocalMidnight(t *testing.T) {
 		request: v1.Request{ID: "request", Ask: v1.Line{MessageID: "ask"}, Tools: true}}
 	s.info[q.key] = q.room
 	s.members[q.key] = map[string]string{"mira": q.mask}
-	s.ai.active[q.key] = q
+	s.ai.active[q.request.ID] = q
 	s.advertiseTools(q)
 	if !q.request.HistoryPaging {
 		t.Fatal("gateway did not advertise paged history")
@@ -116,7 +116,8 @@ func TestHistorySearchAcrossLocalMidnight(t *testing.T) {
 
 func TestSlowArchiveKeepsOtherChannelResponsiveAndRechecksAccess(t *testing.T) {
 	g := fixture(t)
-	g.Worker = &testWorker{calls: make(chan modelCall, 4)}
+	worker := &testWorker{calls: make(chan modelCall, 4)}
+	g.Worker = worker
 	g.toolRequests = make(chan lookup)
 	s := newSession(g, &wire{outgoing: make(chan string, 16), aiOut: make(chan aiPacket, 4)}, "fixture")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -132,7 +133,7 @@ func TestSlowArchiveKeepsOtherChannelResponsiveAndRechecksAccess(t *testing.T) {
 	input(":Lolo!l@host JOIN #one")
 	input(":Lolo!l@host JOIN #two")
 	input(":Mira!u@host PRIVMSG #one :Lolo find our discussion")
-	q := s.ai.active["#one"]
+	q := s.ai.active[worker.nextCall(t).q.ID]
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	s.readArchive = func(ctx context.Context, query state.MemoryQuery) (state.MemoryPage, error) {
@@ -155,7 +156,7 @@ func TestSlowArchiveKeepsOtherChannelResponsiveAndRechecksAccess(t *testing.T) {
 		t.Fatal("lookup did not start")
 	}
 	input(":Kai!u@host PRIVMSG #two :Lolo what time is it?")
-	if s.ai.active["#two"] == nil {
+	if len(s.ai.active) != 2 {
 		t.Fatal("other channel blocked during history read")
 	}
 	if _, err := g.DB.Exec("INSERT OR REPLACE INTO users VALUES(?,?,'ignored')", g.DB.Network, q.mask); err != nil {
@@ -182,7 +183,7 @@ func TestArchiveCancellationQueueAndShutdown(t *testing.T) {
 	q := &question{key: "#room", nick: "Reader", mask: "reader!u@host", ctx: sessionCtx, room: &channelInfo{}, started: time.Now(), request: v1.Request{ID: "ask", Channel: "#room", Tools: true}}
 	s.members[q.key] = map[string]string{"reader": q.mask}
 	s.info[q.key] = q.room
-	s.ai.active[q.key] = q
+	s.ai.active[q.request.ID] = q
 	s.advertiseTools(q)
 	started := make(chan string, 3)
 	release := make(chan struct{}, 1)

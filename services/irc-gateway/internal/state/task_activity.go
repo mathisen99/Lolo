@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"strings"
 	"time"
 
@@ -96,7 +97,15 @@ type TaskEvent struct {
 	Reason    string    `json:"reason,omitempty"`
 }
 
+type TaskGame struct {
+	ViewerURL string `json:"viewer_url,omitempty"`
+	Number    int64  `json:"number"`
+	Stage     string `json:"stage"`
+	Failure   string `json:"failure,omitempty"`
+}
+
 type TaskActivity struct {
+	Game *TaskGame `json:"game,omitempty"`
 	TaskRef
 	ToolStarts    int            `json:"recorded_tool_starts"`
 	Tools         map[string]int `json:"starts_by_tool"`
@@ -156,6 +165,27 @@ func (s *Store) TaskLog(ctx context.Context, task TaskRef, channel string, offse
 	}
 	defer tx.Rollback()
 	if err = tx.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(input),0),coalesce(sum(output),0) FROM billing_calls WHERE request=? AND kind LIKE 'openai.%'", task.ID).Scan(&out.ProviderCalls, &out.InputTokens, &out.OutputTokens); err != nil {
+		return out, err
+	}
+	// Jobs use the originating mention ID (or the request ID on older inputs).
+	// Include only display fields in the same room and network.
+	var game TaskGame
+	var reason, viewer string
+	var expires int64
+	err = tx.QueryRowContext(ctx, `SELECT number,stage,reason,url,expires FROM game_jobs
+		WHERE notified=1 AND network=? AND room=? COLLATE NOCASE AND (message_id=? OR message_id=(
+		  SELECT m.msg FROM task_messages t JOIN memory m ON m.id=t.memory_id
+		  WHERE t.request=? AND m.network=game_jobs.network AND m.room=game_jobs.room))`,
+		s.Network, channel, task.ID, task.ID).Scan(&game.Number, &game.Stage, &reason, &viewer, &expires)
+	if err == nil {
+		if game.Stage == "done" && expires > now.UnixMilli() && v1.PageURL(viewer) {
+			game.ViewerURL = viewer
+		}
+		if game.Stage == "failed" {
+			game.Failure = v1.GameFailureText(reason)
+		}
+		out.Game = &game
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
 	const eventFilter = ` FROM events WHERE request_id=? AND request_id<>'' AND component='ai' AND channel=? COLLATE NOCASE AND ts BETWEEN ? AND ?`

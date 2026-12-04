@@ -97,13 +97,13 @@ func withLiveAgentEnv(t *testing.T, providerEnv []string, run func(*session, liv
 	ask := func(nick, ch, body string) (string, []string) {
 		t.Helper()
 		feed(":" + nick + "!u@fixture PRIVMSG " + ch + " :" + body)
-		if s.ai.active[s.fold(ch)] == nil {
+		if len(s.ai.active) != 1 {
 			t.Fatal("mention did not start a turn")
 		}
 		var lines, calls []string
 		tick := time.NewTicker(50 * time.Millisecond)
 		defer tick.Stop()
-		for s.ai.active[s.fold(ch)] != nil {
+		for len(s.ai.active) != 0 {
 			select {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())

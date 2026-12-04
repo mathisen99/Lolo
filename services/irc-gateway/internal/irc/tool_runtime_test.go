@@ -88,7 +88,7 @@ func TestOwnerHostAccess(t *testing.T) {
 			models: &questionModels{agents: map[string]int{"main": 0, "child": 1}}}
 		s.info[q.key] = q.room
 		s.members[q.key] = map[string]string{s.fold(tc.nick): tc.mask}
-		s.ai.active[q.key] = q
+		s.ai.active[q.request.ID] = q
 		s.advertiseTools(q)
 		if q.request.ToolAccess.Has(toolspec.HostBash.Name, "") != tc.visible {
 			t.Fatal("catalog", tc)

@@ -39,7 +39,7 @@ func TestConfirmedDeliverablesSurviveReplyFailure(t *testing.T) {
 			defer cancel()
 			q := &question{key: "#room", nick: "Mira", mask: "mira!i@host", room: s.info["#room"], ctx: ctx, stop: cancel, started: time.Now(),
 				request: v1.Request{ID: "mix", Channel: "#room", Ask: v1.Line{Speaker: "Mira"}}, pasteURL: paste, artifactURLs: []string{track, paste}}
-			s.ai.active[q.key] = q
+			s.ai.active[q.request.ID] = q
 			if tc.failure == "timeout" {
 				cancel()
 				s.tickAI(time.Now())
