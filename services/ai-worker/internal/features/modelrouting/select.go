@@ -57,10 +57,10 @@ const routingInstructions = "Extract execution choices only from the authenticat
 type Recall struct {
 	Tool   responses.ToolUnionParam
 	Search func(context.Context, string, json.RawMessage) v1.ToolResult
-	Usage  v1.Usage
+	Calls  int
 }
 
-func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Recall) (modelpolicy.Route, *responses.Response, error) {
+func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Recall) (modelpolicy.Route, v1.Usage, error) {
 	mention := q.Ask.Text
 	metadata := map[string]any{"your_nick": q.Bot}
 	if q.ChannelContext {
@@ -139,7 +139,30 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 		params.Include = []responses.ResponseIncludable{responses.ResponseIncludableReasoningEncryptedContent}
 		params.Instructions = sdk.String(guidance + " You may search older public messages when deciding whose turn it is or whom to address. Use the archive only when the recent conversation leaves that decision unresolved.")
 	}
-	resp, err := meter.Response(router, client, "openai.routing", params)
+	var usage v1.Usage
+	retried := false
+	next := func() (*responses.Response, error) {
+		for {
+			resp, err := meter.Response(router, client, "openai.routing", params)
+			usage.Rounds++
+			if err != nil {
+				return nil, err
+			}
+			usage.Input += resp.Usage.InputTokens
+			usage.Output += resp.Usage.OutputTokens
+			usage.Reasoning += resp.Usage.OutputTokensDetails.ReasoningTokens
+			usage.Cached += resp.Usage.InputTokensDetails.CachedTokens
+			usage.CacheWrite += resp.Usage.InputTokensDetails.CacheWriteTokens
+			if resp.Status != "incomplete" || resp.IncompleteDetails.Reason != "max_output_tokens" || retried || router.Err() != nil {
+				return resp, nil
+			}
+			// Retry only the unfinished decision. Previously completed lookups
+			// remain in params; partial function arguments never reach the gateway.
+			retried = true
+			params.MaxOutputTokens = sdk.Int(3 * maxOutput)
+		}
+	}
+	resp, err := next()
 	for n := 0; recall != nil && err == nil && resp.Status == "completed" && n < 2; n++ {
 		var fn *responses.ResponseFunctionToolCall
 		for _, o := range resp.Output {
@@ -153,7 +176,7 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 			break
 		}
 		if fn.Name != "history_search" {
-			return modelpolicy.Route{}, nil, errors.New("unexpected routing tool")
+			return modelpolicy.Route{}, usage, errors.New("unexpected routing tool")
 		}
 		result := recall.Search(router, fn.CallID, json.RawMessage(fn.Arguments))
 		for _, o := range resp.Output {
@@ -163,19 +186,14 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 		item := responses.ResponseInputItemParamOfFunctionCallOutput(string(data))
 		item.OfFunctionCallOutput.CallID = sdk.String(fn.CallID)
 		params.Input.OfInputItemList = append(params.Input.OfInputItemList, item)
-		recall.Usage.Rounds++
-		recall.Usage.Input += resp.Usage.InputTokens
-		recall.Usage.Output += resp.Usage.OutputTokens
-		recall.Usage.Reasoning += resp.Usage.OutputTokensDetails.ReasoningTokens
-		recall.Usage.Cached += resp.Usage.InputTokensDetails.CachedTokens
-		recall.Usage.CacheWrite += resp.Usage.InputTokensDetails.CacheWriteTokens
+		recall.Calls++
 		if n == 1 {
 			params.Tools = nil
 		}
-		resp, err = meter.Response(router, client, "openai.routing", params)
+		resp, err = next()
 	}
 	if err != nil || resp.Status != "completed" {
-		return modelpolicy.Route{}, nil, errors.New("routing response unavailable")
+		return modelpolicy.Route{}, usage, errors.New("routing response unavailable")
 	}
 	raw := json.RawMessage(responsetext.Final(resp))
 	var extraction struct {
@@ -192,14 +210,14 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 		} `json:"choices"`
 	}
 	if json.Unmarshal(raw, &extraction) != nil {
-		return modelpolicy.Route{}, nil, errors.New("routing response unavailable")
+		return modelpolicy.Route{}, usage, errors.New("routing response unavailable")
 	}
 	if q.Participation {
 		if extraction.Responder == nil {
-			return modelpolicy.Route{}, nil, errors.New("routing response unavailable")
+			return modelpolicy.Route{}, usage, errors.New("routing response unavailable")
 		}
 		if !strings.EqualFold(*extraction.Responder, q.Bot) {
-			return modelpolicy.Route{Silent: true}, resp, nil
+			return modelpolicy.Route{Silent: true}, usage, nil
 		}
 	}
 	var route modelpolicy.Route
@@ -223,8 +241,8 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 		case "unclear":
 			route.ReplyTo = "?"
 		default:
-			return modelpolicy.Route{}, nil, errors.New("missing routing recipient")
+			return modelpolicy.Route{}, usage, errors.New("missing routing recipient")
 		}
 	}
-	return route, resp, nil
+	return route, usage, nil
 }

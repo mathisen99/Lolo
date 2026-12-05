@@ -136,9 +136,7 @@ func Run(ctx context.Context, action, input string) (Output, string) {
 		return out, "host_unavailable"
 	}
 	if stderr.buf.Len() != 0 {
-		if log.buf.Len() != 0 {
-			_, _ = log.Write([]byte("\n[stderr]\n"))
-		}
+		_, _ = log.Write([]byte("\n[stderr]\n"))
 		_, _ = log.Write(stderr.buf.Bytes())
 		log.truncated = log.truncated || stderr.truncated
 	}

@@ -12,6 +12,9 @@ import (
 func advertised(grants toolspec.Grants, youtubeEnabled bool, q v1.Request) []responses.ToolUnionParam {
 	var specs []toolspec.Definition
 	for _, d := range toolspec.All {
+		if d.Name == toolspec.HostImage.Name && (!q.OwnerBudget || !q.HostShell || !grants.Has(toolspec.HostBash.Name, "")) {
+			continue
+		}
 		if d.Name == toolspec.AddressReply.Name && !q.ResolveRecipient {
 			continue
 		}

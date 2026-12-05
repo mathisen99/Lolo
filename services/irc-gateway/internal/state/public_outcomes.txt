@@ -70,6 +70,7 @@ gateway_result_unavailable
 gateway_unavailable
 generated
 generating
+host_image_path_unconfirmed
 host_unavailable
 identity_not_found
 identity_unavailable

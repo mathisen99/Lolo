@@ -29,6 +29,9 @@ func (s *session) grants(q *question) toolspec.Grants {
 			delete(grants, toolspec.TradingGame.Name)
 		}
 	}
+	if !grants.Has(toolspec.HostBash.Name, "") {
+		delete(grants, toolspec.HostImage.Name)
+	}
 	if !grants.Has(toolspec.ReadFeed.Name, "") {
 		delete(grants, toolspec.NewsArchive.Name)
 	}
@@ -112,6 +115,15 @@ func (s *session) externalCall(q *question, c v1.ToolCall) v1.ToolResult {
 	if c.Name == toolspec.RevisePage.Name && (q.revisionCommitted || (q.pasteURL != "" && q.pasteURL != c.Detail) || !s.g.DB.OwnsPage(q.ctx, q.key, c.Detail) || q.page != nil && q.page.Target != c.Detail) {
 		return deny
 	}
+	if c.Name == toolspec.HostImage.Name {
+		if c.Agent != "main" || q.models == nil || q.models.plan.ReviewPrevious || !q.request.HostShell || q.request.ToolAccess == nil || !q.request.ToolAccess.Has(c.Name, "") {
+			return deny
+		}
+		if _, active := q.models.agents["main"]; !active {
+			return deny
+		}
+		q.uses = append(q.uses, toolUse{toolspec.HostBash.Name, ""})
+	}
 	if c.Name == toolspec.Files.Name && c.Operation == "generate" && !s.grants(q).Has(toolspec.Python.Name, "offline") {
 		return deny
 	}
@@ -191,6 +203,13 @@ func (s *session) finishExternalCall(q *question, ex execution, c v1.ToolCall) v
 				if (v1.SongURL(link) || v1.ViewerURL(link)) && !slices.Contains(links, link) {
 					links = append(links, link)
 				}
+			}
+		case toolspec.HostImage.Name:
+			if !v1.PasteViewerURL(c.Detail) {
+				return v1.ToolResult{Status: "receipt_unconfirmed"}
+			}
+			if !slices.Contains(q.artifactURLs, c.Detail) {
+				links = []string{c.Detail}
 			}
 		case toolspec.Botbin.Name, toolspec.Files.Name:
 			if v1.ViewerURL(c.Detail) {

@@ -109,3 +109,21 @@ func TestChannelPromptUsesAvailableCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestHostImageRequiresOwnerShellAndPublisherGrants(t *testing.T) {
+	policy := toolspec.Policy{toolspec.HostImage.Name: toolspec.Normal}
+	for _, role := range []string{"normal", "admin", "owner"} {
+		grants := policy.Grants(role)
+		for _, shell := range []bool{false, true} {
+			q := v1.Request{OwnerBudget: role == "owner", HostShell: shell}
+			b, err := json.Marshal(advertised(grants, false, q))
+			if err != nil || strings.Contains(string(b), toolspec.HostImage.Name) != (shell && role == "owner") {
+				t.Fatal(role, shell, err)
+			}
+		}
+	}
+	owner := policy.Grants("owner")
+	if toolspec.ResearchGrants(owner, true).Has(toolspec.HostImage.Name, "") || toolspec.ReviewGrants(owner).Has(toolspec.HostImage.Name, "") {
+		t.Fatal("image publication outside main task")
+	}
+}

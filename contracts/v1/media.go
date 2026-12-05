@@ -19,8 +19,12 @@ func ImageURL(s string) bool {
 	return err == nil && u.Scheme == "https" && u.Host == "files.botbin.net" && u.User == nil && len(u.Path) > 1 && len(s) <= 230 && !strings.ContainsAny(s, " \r\n\t")
 }
 
-func PageURL(s string) bool {
-	id, ok := strings.CutPrefix(s, "https://botbin.net/site/")
+func PageURL(s string) bool { return botbinIDURL(s, "https://botbin.net/site/") }
+
+func PasteViewerURL(s string) bool { return botbinIDURL(s, "https://botbin.net/paste/") }
+
+func botbinIDURL(s, prefix string) bool {
+	id, ok := strings.CutPrefix(s, prefix)
 	if !ok || len(id) != 12 {
 		return false
 	}

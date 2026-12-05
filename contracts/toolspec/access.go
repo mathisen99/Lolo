@@ -88,7 +88,7 @@ func RoleFloor(rule string) Level {
 	switch rule {
 	case FeedWatches.Name, RevisePage.Name, PageStatus.Name + ".pending", PublishPage.Name, PageReview.Name, ReplyProtection.Name, ChannelChange.Name, RoleChange.Name:
 		return Admin
-	case ModelSettings.Name, HostBash.Name, CreateGame.Name, GameTask.Name:
+	case ModelSettings.Name, HostBash.Name, HostImage.Name, CreateGame.Name, GameTask.Name:
 		return OwnerOnly
 	case Python.Name + ".network", Spending.Name + ".others":
 		return OwnerOnly

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	sdk "github.com/openai/openai-go/v3"
@@ -110,5 +111,38 @@ func TestOlderGatewayRequiresOnlyExecutionAndAudience(t *testing.T) {
 	schema := routingSchema(false)
 	if !slices.Equal(schema["required"].([]string), []string{"reply_to", "choices"}) {
 		t.Fatal(schema["required"])
+	}
+}
+
+func TestRoutingRetriesExhaustedReasoningWithoutExecutingPartialLookup(t *testing.T) {
+	var attempts int
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Max   int `json:"max_output_tokens"`
+			Input json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		attempts++
+		w.Header().Set("Content-Type", "application/json")
+		if attempts == 1 {
+			if req.Max != 1024 {
+				t.Error(req.Max)
+			}
+			w.Write([]byte(`{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"function_call","name":"history_search","call_id":"partial","arguments":"{"}],"usage":{"output_tokens":1024,"output_tokens_details":{"reasoning_tokens":1024}}}`))
+			return
+		}
+		if attempts != 2 || req.Max <= 1024 || strings.Contains(string(req.Input), "partial") {
+			t.Error("invalid retry", attempts, req.Max)
+		}
+		w.Write([]byte(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"invited_responder\":\"\",\"choices\":null}"}]}],"usage":{"output_tokens":30}}`))
+	}))
+	defer api.Close()
+	client := sdk.NewClient(option.WithAPIKey("fixture"), option.WithBaseURL(api.URL+"/"))
+	route, u, err := Select(t.Context(), client, v1.Request{Bot: "Lolo", ChannelContext: true, Participation: true, Ask: v1.Line{Speaker: "Mira", Text: "I meant Lolo runs here."}})
+	if err != nil || !route.Silent || attempts != 2 || u.Output != 1054 || u.Rounds != 2 || u.Reasoning != 1024 {
+		t.Fatal(route, u, err)
 	}
 }

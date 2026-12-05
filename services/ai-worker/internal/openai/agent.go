@@ -16,6 +16,7 @@ import (
 	"lolo.local/ai-worker/internal/features/python"
 	"lolo.local/ai-worker/internal/features/suno"
 	"lolo.local/ai-worker/internal/meter"
+	"lolo.local/ai-worker/internal/responsetext"
 	"lolo.local/contracts/ircformat"
 	"lolo.local/contracts/modelpolicy"
 	"lolo.local/contracts/toolspec"
@@ -73,7 +74,16 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 		p.ParallelToolCalls = sdk.Bool(true)
 	}
 	p.Include = []responses.ResponseIncludable{responses.ResponseIncludableReasoningEncryptedContent}
-	format := responses.ResponseFormatTextConfigParamOfJSONSchema("irc_reply", agentSchema)
+	ownerWork := g.run != nil && g.run.id == "main" && !g.run.plan.ReviewPrevious && q.OwnerBudget && q.HostShell
+	schema := agentSchema
+	if ownerWork {
+		schema = maps.Clone(agentSchema)
+		props := maps.Clone(agentSchema["properties"].(map[string]any))
+		props["work_remaining"] = map[string]string{"type": "boolean", "description": "True if the requested outcome is unfinished and an authorized next tool action can advance it, including verification or delivery. False for completed answers or a concrete blocker requiring the speaker or an external change."}
+		schema["properties"] = props
+		schema["required"] = append(slices.Clone(agentSchema["required"].([]string)), "work_remaining")
+	}
+	format := responses.ResponseFormatTextConfigParamOfJSONSchema("irc_reply", schema)
 	format.OfJSONSchema.Strict = sdk.Bool(true)
 	p.Text.Format = format
 	evidence := make(mathEvidence)
@@ -82,6 +92,7 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 	}
 	askedForEvidence := false
 	revisingSources := false
+	requestedContinuation := false
 	totalCalls := 0
 	seen := map[string]bool{}
 	var images []string
@@ -138,6 +149,9 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 				guidance = "No further tools are available. Answer from observed results. If a calculation or publication is missing, describe the usable evidence and the specific remaining gap without claiming unverified results."
 			} else if g.run.depth == 0 {
 				guidance += " If preparing an artifact and delivering it require separate calls, reserve at least one tool round and enough calls, tokens and time for delivery. Once a requested artifact is ready, prioritize its delivery over more research and report the confirmed result."
+				if ownerWork {
+					guidance += " Continue through recoverable intermediate states. Use the available tools for the next authorized step, including checking progress and delivering requested files. A local file path alone does not deliver a requested upload. Stop at a verified result, a concrete blocker or the execution limit."
+				}
 				if remainingRounds == 1 {
 					guidance += " This is the last tool round. Use it for any requested delivery that is ready to run."
 				}
@@ -178,6 +192,17 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 			}
 		}
 		if len(calls) == 0 {
+			if ownerWork && !final && !requestedContinuation {
+				var draft struct {
+					Remaining bool `json:"work_remaining"`
+				}
+				if resp.Status == "completed" && json.Unmarshal([]byte(responsetext.Final(resp)), &draft) == nil && draft.Remaining {
+					p.Input.OfInputItemList = append(p.Input.OfInputItemList, responses.ResponseInputItemParamOfMessage("You identified remaining work with an authorized next action. Take that action using the available tools. If it is blocked, report the observed blocker.", "developer"))
+					requestedContinuation = true
+					round-- // A discarded draft did not execute a tool round.
+					continue
+				}
+			}
 			needsEvidence, supported := evidence.mathDraft(resp)
 			if needsEvidence && !supported {
 				if final || (!q.ToolAccess.Has(toolspec.Python.Name, "offline") && !q.ToolAccess.Has(toolspec.Python.Name, "network") && !q.ToolAccess.Has(toolspec.Delegate.Name, "")) {
@@ -219,6 +244,7 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 			}
 			break
 		}
+		requestedContinuation = false
 		if final || resp.Status != "completed" {
 			break
 		}

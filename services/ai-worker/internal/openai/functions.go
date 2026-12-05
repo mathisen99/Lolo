@@ -198,6 +198,8 @@ func (g *Generator) runFunction(ctx context.Context, q v1.Request, c call, round
 		}
 	case toolspec.RevisePage.Name:
 		out, err = g.revisePage(work, args, authorize)
+	case toolspec.HostImage.Name:
+		out, err = g.publishHostImage(work, q, *args["path"], meta, c.args, authorize)
 	case toolspec.Files.Name:
 		out, err = g.workFile(work, q, args, authorize)
 	case toolspec.Transcript.Name:

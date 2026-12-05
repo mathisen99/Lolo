@@ -122,7 +122,7 @@ The gateway checks the identity of the person who asked. A normal member can use
 | Models and spending | `model_info`, `model_settings`, `get_usage` | Members can inspect model choices, their grants and their spending. The owner can set defaults, grant or revoke model allowances, and inspect other users’ or network-wide usage. |
 | Feedback | `manage_reports` | Members can file bugs and feature requests. Admins can list and close reports. |
 | Channel moderation | `change_channel`, `change_user_role`, `list_ignored_users`, `reply_protection` | Admins can change channel membership, manage ordinary roles, inspect the ignore list and clear temporary pauses. The owner can also grant or remove admin status. |
-| Permissions and host operations | `list_tool_permissions`, `change_tool_permission`, `owner_bash` | The verified owner can inspect or change access rules, run host diagnostics, ping, execute installed jobs or use the host shell. |
+| Permissions and host operations | `list_tool_permissions`, `change_tool_permission`, `owner_bash`, `publish_host_image` | The verified owner can inspect or change access rules, run host diagnostics, ping, execute installed jobs, use the host shell or publish a requested host screenshot to Botbin. |
 
 The owner can set `tool` or `tool.operation` to `normal`, `admin`, `owner`, `off` or `default`. The tool and its operation must both allow the request. The gateway also checks room membership and any required approval. [Permission examples](docs/operator-guide.md#claim-the-owner-and-manage-users) · [Tool definitions and operation rules](contracts/toolspec)
 
