@@ -147,13 +147,22 @@ func TestSlowArchiveKeepsOtherChannelResponsiveAndRechecksAccess(t *testing.T) {
 	}
 	args, _ := json.Marshal(map[string]string{"scope": "channel", "keywords": "discussion", "speaker": "", "zone": "", "from": "", "through": "", "view": "newest", "offset": ""})
 	reply := make(chan v1.ToolResult, 1)
-	s.toolLookup(lookup{q.ctx, v1.ToolCall{RequestID: q.request.ID, Round: 1, Phase: "execute", CallID: "history", Name: toolspec.History.Name, Arguments: args}, reply})
+	history := v1.ToolCall{RequestID: q.request.ID, Round: 1, Phase: "execute", CallID: "history", Name: toolspec.History.Name, Arguments: args, ProgressSubject: "our discussion"}
+	s.toolLookup(lookup{q.ctx, history, reply})
 	select {
 	case <-entered:
 	case r := <-reply:
 		t.Fatal(r)
 	case <-time.After(time.Second):
 		t.Fatal("lookup did not start")
+	}
+	duplicate := make(chan v1.ToolResult, 1)
+	s.toolLookup(lookup{q.ctx, history, duplicate})
+	if r := <-duplicate; r.Status != "duplicate_or_limit" {
+		t.Fatal(r)
+	}
+	if id, tool := q.progressTool(); id != "history" || tool == nil || tool.Operation != "channel" || tool.Subject != "our discussion" {
+		t.Fatal(id, tool)
 	}
 	input(":Kai!u@host PRIVMSG #two :Lolo what time is it?")
 	if len(s.ai.active) != 2 {
@@ -170,6 +179,9 @@ func TestSlowArchiveKeepsOtherChannelResponsiveAndRechecksAccess(t *testing.T) {
 		t.Fatal("lookup did not finish")
 	}
 	r := <-reply
+	if _, tool := q.progressTool(); tool != nil {
+		t.Fatal("archive lookup is still marked active")
+	}
 	if r.Status != "request_unavailable" || r.Data != nil || len(q.recalled) != 0 {
 		t.Fatal(r, q.recalled)
 	}

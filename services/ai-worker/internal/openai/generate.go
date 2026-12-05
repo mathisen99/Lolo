@@ -91,6 +91,13 @@ func (g *Generator) generate(ctx context.Context, q v1.Request, profile modelpol
 			q.ToolAccess = &grants
 		}
 		params.Tools = advertised(grants, g.youtube != nil, q)
+		for _, tool := range params.Tools {
+			schema := tool.OfFunction.Parameters
+			schema["properties"].(map[string]any)["progress_subject"] = map[string]string{
+				"type": "string", "description": "A short, exact phrase from the current public question naming what this particular step works on. Omit links, commands, names of participants and private details. Use an empty string when there is no suitable phrase.",
+			}
+			schema["required"] = append(schema["required"].([]string), "progress_subject")
+		}
 	} else if q.Tools {
 		enableTools(&params)
 	}

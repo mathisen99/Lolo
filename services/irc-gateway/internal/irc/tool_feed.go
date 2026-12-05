@@ -144,10 +144,6 @@ func (s *session) feedTool(j toolJob, a map[string]string) {
 		req.Metered = j.q.request.Metered
 	}
 	qctx, sessionCtx := j.q.ctx, s.ai.ctx
-	ex := j.q.executions[j.call.CallID]
-	ex.done = false
-	ex.operation = op
-	j.q.executions[j.call.CallID] = ex
 	go func() {
 		ctx, cancel := context.WithTimeout(qctx, 45*time.Second)
 		defer cancel()
@@ -167,10 +163,6 @@ func (s *session) feedTool(j toolJob, a map[string]string) {
 
 func (s *session) finishFeed(f feedCompletion) {
 	j := f.job
-	ex := j.q.executions[j.call.CallID]
-	ex.done = true
-	j.q.executions[j.call.CallID] = ex
-	j.q.stopProgressForTool(j.call.CallID)
 	if j.ctx.Err() != nil || j.q.ctx.Err() != nil || !s.current(j.q) || !s.grants(j.q).Has(j.call.Name, f.op) {
 		s.toolDone(j, v1.ToolResult{Status: "not_permitted"})
 		return

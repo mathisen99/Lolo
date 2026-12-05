@@ -46,9 +46,6 @@ func (s *session) newsTool(j toolJob, a map[string]string) {
 	if j.q.request.Metered {
 		request = j.q.request.ID
 	}
-	ex := j.q.executions[j.call.CallID]
-	ex.done = false
-	j.q.executions[j.call.CallID] = ex
 	svc := s.g.newsIndex()
 	sessionCtx := s.ai.ctx
 	s.newsRunning++
@@ -71,10 +68,6 @@ func (s *session) newsTool(j toolJob, a map[string]string) {
 func (s *session) finishNews(n newsResult) {
 	s.newsRunning--
 	j := n.job
-	ex := j.q.executions[j.call.CallID]
-	ex.done = true
-	j.q.executions[j.call.CallID] = ex
-	j.q.stopProgressForTool(j.call.CallID)
 	if j.ctx.Err() != nil || j.q.ctx.Err() != nil || s.ai.active[j.q.request.ID] != j.q || j.q.generated || !s.current(j.q) || !s.grants(j.q).Has(toolspec.NewsArchive.Name, "") {
 		n.result = v1.ToolResult{Status: "not_permitted"}
 	}

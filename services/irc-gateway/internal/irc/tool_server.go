@@ -206,6 +206,7 @@ func (s *session) readGateway(j toolJob, args map[string]string) {
 	s.toolDone(j, result)
 }
 func (s *session) toolDone(j toolJob, r v1.ToolResult) {
+	j.finishExecution()
 	if j.q.ctx.Err() != nil || !s.current(j.q) {
 		r = v1.ToolResult{Status: "request_unavailable"}
 	}
@@ -227,4 +228,15 @@ func (s *session) toolDone(j toolJob, r v1.ToolResult) {
 	}
 	s.activity(j.q, "tool_result", "Lookup finished · "+name, state.Event{Tool: j.call.Name, Detail: fmt.Sprintf("%d results in %d ms", r.Count, time.Since(j.start).Milliseconds()), Outcome: r.Status})
 	j.reply <- r
+}
+
+// Only the job that started a gateway call can finish it. A rejected duplicate
+// has a different reply channel even when it supplies the same call ID.
+func (j toolJob) finishExecution() {
+	ex, ok := j.q.executions[j.call.CallID]
+	if ok && ex.gatewayReply == j.reply && j.reply != nil {
+		j.q.stopProgressForTool(j.call.CallID)
+		ex.done, ex.gatewayReply = true, nil
+		j.q.executions[j.call.CallID] = ex
+	}
 }

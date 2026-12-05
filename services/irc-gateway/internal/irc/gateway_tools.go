@@ -118,11 +118,12 @@ func (s *session) executeGateway(j toolJob) {
 		s.toolDone(j, v1.ToolResult{Status: "duplicate_or_limit"})
 		return
 	}
-	q.executions[c.CallID] = execution{name: c.Name, start: j.start, done: true}
 	q.uses = append(q.uses, toolUse{c.Name, op})
 	if logAction == "" {
 		logAction = op
 	}
+	q.stopProgressForTool("")
+	q.executions[c.CallID] = execution{name: c.Name, operation: logAction, start: j.start, gatewayReply: j.reply, subject: s.progressSubject(q, c.ProgressSubject)}
 	s.activity(q, "tool_start", "Running "+c.Name, state.Event{Tool: c.Name, Detail: fmt.Sprintf("round=%d call=%s operation=%s", c.Round, c.CallID, logAction), Outcome: "authorized"})
 	switch c.Name {
 	case toolspec.MarketData.Name:

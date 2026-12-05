@@ -58,6 +58,9 @@ func TestArchivedImageToGIF(t *testing.T) {
 		out := v1.ToolResult{Status: "ok"}
 		switch c.Phase {
 		case "execute":
+			if c.ProgressSubject != "BBB image" || bytes.Contains(c.Arguments, []byte("progress_subject")) {
+				t.Error("history progress metadata was lost or passed as an execution argument")
+			}
 			lookups++
 			out.Data = map[string]any{"excerpts": []v1.Line{{MessageID: "archive-1", Speaker: "Julia", Person: "j", Text: "BBB in its rainbow cape " + source}}}
 		case "finish":
@@ -65,6 +68,9 @@ func TestArchivedImageToGIF(t *testing.T) {
 				receipts++
 			}
 		case "authorize":
+			if c.ProgressSubject != "gif" {
+				t.Error("image progress subject was lost")
+			}
 		default:
 			t.Errorf("unexpected phase %s", c.Phase)
 		}
@@ -95,13 +101,13 @@ func TestArchivedImageToGIF(t *testing.T) {
 		switch rounds {
 		case 1, 2:
 			name := toolspec.History.Name
-			args := map[string]string{"scope": "channel", "keywords": "BBB", "speaker": "", "zone": "", "from": "", "through": "", "offset": "", "view": "newest"}
+			args := map[string]string{"scope": "channel", "keywords": "BBB", "speaker": "", "zone": "", "from": "", "through": "", "offset": "", "view": "newest", "progress_subject": "BBB image"}
 			if rounds == 2 {
 				if !bytes.Contains(req, []byte("Julia")) || !bytes.Contains(req, []byte(source)) {
 					t.Error("model lost history result")
 				}
 				name = toolspec.Image.Name
-				args = map[string]string{"source": source, "prompt": "Animate the rainbow cape.", "size": "default", "format": "gif", "model": "default", "quality": "medium", "background": "auto", "frames": "default", "frame_ms": "default"}
+				args = map[string]string{"source": source, "prompt": "Animate the rainbow cape.", "size": "default", "format": "gif", "model": "default", "quality": "medium", "background": "auto", "frames": "default", "frame_ms": "default", "progress_subject": "gif"}
 			}
 			raw, _ := json.Marshal(args)
 			output = map[string]any{"type": "function_call", "name": name, "call_id": name, "arguments": string(raw)}

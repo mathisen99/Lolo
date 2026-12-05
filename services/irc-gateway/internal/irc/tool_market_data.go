@@ -26,9 +26,6 @@ func (s *session) marketLookup(j toolJob, a map[string]string) {
 		return
 	}
 	s.marketRunning++
-	ex := j.q.executions[j.call.CallID]
-	ex.done = false
-	j.q.executions[j.call.CallID] = ex
 	sessionCtx := s.ai.ctx
 	service := s.g.marketService()
 	s.historyWG.Add(1)
@@ -50,10 +47,6 @@ func (s *session) marketLookup(j toolJob, a map[string]string) {
 func (s *session) finishMarket(done marketResult) {
 	j := done.job
 	s.marketRunning--
-	ex := j.q.executions[j.call.CallID]
-	ex.done = true
-	j.q.executions[j.call.CallID] = ex
-	j.q.stopProgressForTool(j.call.CallID)
 	if j.ctx.Err() != nil || j.q.ctx.Err() != nil || s.ai.active[j.q.request.ID] != j.q || j.q.generated || !s.current(j.q) || !s.grants(j.q).Has(j.call.Name, done.op) {
 		done.result = v1.ToolResult{Status: "not_permitted"}
 	}

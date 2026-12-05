@@ -127,10 +127,12 @@ func TestLiveProgressDecisions(t *testing.T) {
 		request v1.ProgressRequest
 		terms   []string
 	}{
-		{"ongoing source search", v1.ProgressRequest{Question: "tell me more about the current unlock of nvidia drivers news on linux", WaitSeconds: 30, ActiveTool: &v1.ProgressTool{Name: toolspec.Search.Name}}, []string{"search", "source", "information", "reference", "research", "looking", "checking"}},
+		{"ongoing source search", v1.ProgressRequest{Question: "tell me more about the current unlock of nvidia drivers on linux", WaitSeconds: 45, ActiveTool: &v1.ProgressTool{Name: toolspec.Search.Name, Subject: "nvidia drivers"}}, []string{"nvidia", "driver"}},
+		{"page read", v1.ProgressRequest{Question: "When is the next release?", WaitSeconds: 45, ActiveTool: &v1.ProgressTool{Name: toolspec.Page.Name, Operation: "basic", Subject: "next release", Site: "example.org"}}, []string{"example.org"}},
 		{"ambiguous chat", v1.ProgressRequest{Question: "has anyone heard from Dana?", WaitSeconds: 27}, nil},
-		{"active background work", v1.ProgressRequest{Question: "Create an illustration of a harbor at dusk", WaitSeconds: 17, Running: []string{toolspec.Image.Name}}, []string{"illustrat", "draw", "image", "creat"}},
-		{"queued work", v1.ProgressRequest{Question: "Build an interactive page comparing the forecasts", WaitSeconds: 35, Queued: true}, []string{"queue", "wait", "turn"}},
+		{"image creation", v1.ProgressRequest{Question: "Create an illustration of a harbor at dusk", WaitSeconds: 45, ActiveTool: &v1.ProgressTool{Name: toolspec.Image.Name, Operation: "create", Subject: "harbor at dusk"}}, []string{"harbor", "harbour", "dusk"}},
+		{"answer without tools", v1.ProgressRequest{Question: "write a sonnet about the night ferry", WaitSeconds: 45, Answering: true}, []string{"sonnet", "ferry"}},
+		{"queued work", v1.ProgressRequest{Question: "Build an interactive page comparing the forecasts", WaitSeconds: 45, Queued: true}, []string{"queue", "wait", "turn"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -141,9 +143,6 @@ func TestLiveProgressDecisions(t *testing.T) {
 				t.Fatal(r.Failure, r.Text)
 			}
 			text := strings.ToLower(r.Text)
-			if tc.request.ActiveTool != nil && slices.ContainsFunc([]string{"nvidia", "linux", "unlock"}, func(word string) bool { return strings.Contains(text, word) }) {
-				t.Fatalf("status attributed an unobserved search target: %q", r.Text)
-			}
 			if len(tc.terms) > 0 && !slices.ContainsFunc(tc.terms, func(word string) bool { return strings.Contains(text, word) }) {
 				t.Fatalf("expected an English status about the supplied task or queue: %q", r.Text)
 			}

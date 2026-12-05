@@ -66,6 +66,8 @@ func (s *session) advertiseTools(q *question) {
 }
 
 type execution struct {
+	subject, site              string
+	gatewayReply               chan v1.ToolResult
 	target                     string
 	name                       string
 	operation                  string
@@ -152,8 +154,17 @@ func (s *session) externalCall(q *question, c v1.ToolCall) v1.ToolResult {
 		q.scrimshawAttempted = true
 	}
 	if !exists {
-		q.executions[c.CallID] = execution{name: c.Name, operation: c.Operation, start: time.Now(), target: c.Detail}
+		q.stopProgressForTool("") // A model-only update is now stale.
+		ex = execution{name: c.Name, operation: c.Operation, start: time.Now(), target: c.Detail, subject: s.progressSubject(q, c.ProgressSubject)}
 	}
+	if c.Name == toolspec.Page.Name {
+		site := s.g.Trace.ChatText(progressPageSite(c.Detail))
+		if exists && site != ex.site {
+			q.stopProgressForTool(c.CallID)
+		}
+		ex.site = site
+	}
+	q.executions[c.CallID] = ex
 	u := toolUse{c.Name, c.Operation}
 	q.uses = append(q.uses, u)
 	s.activity(q, "tool_start", "Running "+c.Name, state.Event{Tool: c.Name, Outcome: "authorized", Body: s.g.Trace.ChatText(c.Detail), Detail: traceTool(c)})

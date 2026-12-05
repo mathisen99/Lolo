@@ -39,6 +39,7 @@ func ToolSocket() string {
 }
 
 type ToolCall struct {
+	ProgressSubject  string          `json:"progress_subject,omitempty"`
 	GameImages       [][]byte        `json:"game_images,omitempty"`
 	InspectionAction string          `json:"inspection_action,omitempty"`
 	BrowserPage      bool            `json:"browser_page,omitempty"`

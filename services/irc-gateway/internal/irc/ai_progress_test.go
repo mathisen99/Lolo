@@ -9,6 +9,7 @@ import (
 	"github.com/lrstanley/girc"
 	"lolo.local/contracts/toolspec"
 	v1 "lolo.local/contracts/v1"
+	"lolo.local/irc-gateway/internal/state"
 )
 
 type progressWorker struct {
@@ -59,17 +60,22 @@ func TestProgressAndFinalDelivery(t *testing.T) {
 	}
 	q := s.ai.active[c.q.ID]
 	q.models = &questionModels{} // The model has selected an active reply.
-	q.executions = map[string]execution{"tool-1": {name: toolspec.Image.Name, operation: "create"}}
-	s.tickAI(q.started.Add(activeProgressDelay - time.Millisecond))
+	tool := v1.ToolCall{RequestID: q.request.ID, Round: 1, CallID: "image", Phase: "authorize", Name: toolspec.Image.Name, Operation: "create", ProgressSubject: "mural", Detail: "private diagnostic label"}
+	ack := make(chan v1.ToolResult, 1)
+	s.toolLookup(lookup{q.ctx, tool, ack})
+	if r := <-ack; r.Status != "ok" {
+		t.Fatal(r)
+	}
+	s.tickAI(q.started.Add(45*time.Second - time.Millisecond))
 	if q.progress.ctx != nil {
 		t.Fatal("fast replies started progress")
 	}
 	feed(":Lee!i@host PRIVMSG #test-room :Lolo hello")
 	w.nextCall(t)
 	feed(":Rui!i@host PRIVMSG #test-room :Lolo check the receipts")
-	s.tickAI(q.started.Add(activeProgressDelay))
+	s.tickAI(q.started.Add(45 * time.Second))
 	if q.progress.ctx == nil || s.ai.queue[0].progress.ctx != nil {
-		t.Fatal("only active tool work should qualify at the earlier threshold")
+		t.Fatal("only decided work should qualify at 45 seconds")
 	}
 	s.tickAI(s.ai.queue[0].started.Add(progressDelay - time.Millisecond))
 	if s.ai.queue[0].progress.ctx != nil {
@@ -78,7 +84,7 @@ func TestProgressAndFinalDelivery(t *testing.T) {
 	s.tickAI(time.Now().Add(progressDelay))
 	select {
 	case n := <-w.notes:
-		if n.Question != "draw a mural" || n.Queued || n.ActiveTool == nil || *n.ActiveTool != (v1.ProgressTool{Name: toolspec.Image.Name, Operation: "create"}) || n.ReplyPreferences["language"] != "English" {
+		if n.Question != "draw a mural" || n.Queued || n.ActiveTool == nil || *n.ActiveTool != (v1.ProgressTool{Name: toolspec.Image.Name, Operation: "create", Subject: "mural"}) || n.ReplyPreferences["language"] != "English" {
 			t.Fatal(n)
 		}
 	case <-time.After(time.Second):
@@ -87,14 +93,14 @@ func TestProgressAndFinalDelivery(t *testing.T) {
 	if s.ai.queue[0].progress.ctx != nil {
 		t.Fatal("undecided queued mention scheduled progress")
 	}
-	w.output <- "I’ll work on that for you."
+	w.output <- "I’m drawing the mural."
 	{
 		until := time.Now().Add(2 * time.Second)
 		for {
 			s.tickAI(time.Now().Add(progressDelay))
 			select {
 			case p := <-s.w.aiOut:
-				if !strings.HasPrefix(p.id, "progress/") || !strings.HasPrefix(p.line, "PRIVMSG #test-room :I’ll ") {
+				if !strings.HasPrefix(p.id, "progress/") || !strings.HasPrefix(p.line, "PRIVMSG #test-room :I’m drawing") {
 					t.Fatal(p)
 				}
 				s.writtenAI(p.id)
@@ -107,6 +113,11 @@ func TestProgressAndFinalDelivery(t *testing.T) {
 			}
 			break
 		}
+	}
+	tool.Phase, tool.Status, tool.Detail = "finish", "ok", ""
+	s.toolLookup(lookup{q.ctx, tool, ack})
+	if r := <-ack; r.Status != "ok" {
+		t.Fatal(r)
 	}
 	c.answer <- v1.Reply{Answer: "one\ntwo\nthree"}
 	s.completeAI(<-s.ai.events)
@@ -121,13 +132,27 @@ func TestProgressAndFinalDelivery(t *testing.T) {
 	s.tickAI(time.Now())
 	next := <-w.calls
 	for _, line := range next.q.History {
-		if strings.Contains(line.Text, "I’ll") {
+		if strings.Contains(line.Text, "drawing the mural") {
 			t.Fatal("progress in answer context")
 		}
 	}
 	s.tickAI(time.Now().Add(progressDelay))
 	if len(w.notes) != 0 || len(s.w.aiOut) != 0 {
 		t.Fatal("duplicate progress on dequeue")
+	}
+	logResult := executeChoice(t, s, s.ai.active[next.q.ID], toolspec.TaskActivity.Name, map[string]string{
+		"view": "inspect", "scope": "channel", "reference": q.request.ID, "query": "", "offset": "",
+	})
+	log, ok := logResult.Data.(state.TaskActivity)
+	if !ok || log.ToolStarts != 1 || log.Tools[toolspec.Image.Name] != 1 {
+		t.Fatal(logResult)
+	}
+	outcomes := map[string]string{}
+	for _, event := range log.Events {
+		outcomes[event.Kind] = event.Status
+	}
+	if outcomes["progress"] != "sent" || outcomes["progress_usage"] != "generated" || outcomes["tool_result"] != "ok" {
+		t.Fatal(log.Events)
 	}
 }
 func TestSuppressLateProgress(t *testing.T) {
@@ -183,7 +208,7 @@ func TestSlowLookupReconsidersUnsentProgress(t *testing.T) {
 			}
 			q := s.ai.active[w.nextCall(t).q.ID]
 			q.executions = map[string]execution{"search": {name: toolspec.Search.Name}}
-			now := q.started.Add(activeProgressDelay)
+			now := q.started.Add(45 * time.Second)
 			attempt := func(wantTool, response string) {
 				t.Helper()
 				s.tickProgress(q, now, false)
@@ -206,7 +231,7 @@ func TestSlowLookupReconsidersUnsentProgress(t *testing.T) {
 			}
 			attempt(toolspec.Search.Name, "")
 			q.executions = map[string]execution{"read": {name: toolspec.Page.Name, operation: "basic"}}
-			now = now.Add(activeProgressDelay - time.Millisecond)
+			now = now.Add(45*time.Second - time.Millisecond)
 			s.tickProgress(q, now, false)
 			if q.progress.attempts != 1 || len(s.w.aiOut) != 0 {
 				t.Fatal("early retry or empty IRC line")
@@ -248,7 +273,7 @@ func TestQuickClarificationOnlyDeliversAnswer(t *testing.T) {
 	}
 	c := <-w.calls
 	q := s.ai.active[c.q.ID]
-	for _, elapsed := range []time.Duration{4 * time.Second, activeProgressDelay, progressDelay, progressDelay + time.Second} {
+	for _, elapsed := range []time.Duration{4 * time.Second, 30 * time.Second, progressDelay, progressDelay + time.Second} {
 		s.tickAI(q.started.Add(elapsed))
 		if q.progress.ctx != nil {
 			t.Fatal("started a progress call while waiting for a simple answer", elapsed)
@@ -310,7 +335,7 @@ func TestProgressExpiresWithObservedCall(t *testing.T) {
 		}
 	}
 	q := s.ai.active[w.nextCall(t).q.ID]
-	now := q.started.Add(activeProgressDelay)
+	now := q.started.Add(45 * time.Second)
 	q.executions = map[string]execution{
 		"import": {name: toolspec.Files.Name, operation: "import", start: q.started, done: true, target: "https://files.botbin.net/fixture"},
 		"lookup": {name: toolspec.Search.Name, start: now.Add(-3 * time.Second), target: "topic query"},
@@ -335,5 +360,67 @@ func TestProgressExpiresWithObservedCall(t *testing.T) {
 	result := s.externalCall(q, v1.ToolCall{RequestID: q.request.ID, Name: toolspec.Search.Name, CallID: "lookup", Round: 1, Phase: "finish", Status: "ok"})
 	if result.Status != "ok" || packet.ctx.Err() == nil || q.executions["python"].done {
 		t.Fatal(result, packet.ctx.Err())
+	}
+}
+
+func TestProgressTracksAnswerAndPageRedirect(t *testing.T) {
+	g := fixture(t)
+	w := &progressWorker{&testWorker{calls: make(chan modelCall, 1)}, make(chan v1.ProgressRequest, 2), make(chan string, 2)}
+	g.Worker = w
+	s := newSession(g, &wire{aiOut: make(chan aiPacket, 2)}, "test")
+	s.ai = newAI(t.Context())
+	defer s.closeAI()
+	s.ready = true
+	for _, line := range []string{":Lolo!u@host JOIN #room", ":Reader!i@host PRIVMSG #room :Lolo explain the release schedule"} {
+		if err := s.handle(girc.ParseEvent(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := s.ai.active[w.nextCall(t).q.ID]
+	q.models = &questionModels{agents: map[string]int{"main": 0}}
+	s.tickProgress(q, q.started.Add(45*time.Second-time.Millisecond), false)
+	if q.progress.ctx != nil {
+		t.Fatal("model-only work reported early")
+	}
+	s.tickProgress(q, q.started.Add(45*time.Second), false)
+	if r := <-w.notes; !r.Answering || r.ActiveTool != nil || r.Question != "explain the release schedule" {
+		t.Fatal(r)
+	}
+	c := v1.ToolCall{RequestID: q.request.ID, Round: 1, Phase: "authorize", Name: toolspec.Page.Name,
+		Operation: "basic", CallID: "page", ProgressSubject: "release schedule", Detail: "raw https://docs.example.org/private?signature=hidden"}
+	if r := s.externalCall(q, c); r.Status != "ok" || q.progress.ctx.Err() == nil {
+		t.Fatal(r, "tool start should cancel the pending model-only update")
+	}
+	s.tickProgress(q, q.started.Add(90*time.Second), false)
+	r := <-w.notes
+	if r.Answering || r.ActiveTool == nil || *r.ActiveTool != (v1.ProgressTool{Name: toolspec.Page.Name, Operation: "basic", Site: "example.org", Subject: "release schedule"}) {
+		t.Fatal(r)
+	}
+	c.Detail = "https://archive.example.net/private"
+	if ack := s.externalCall(q, c); ack.Status != "ok" || q.progress.ctx.Err() == nil || q.executions[c.CallID].site != "example.net" {
+		t.Fatal(ack, "redirect should cancel the note for the old site")
+	}
+}
+
+func TestProgressPrivateDetails(t *testing.T) {
+	s := newSession(fixture(t), &wire{}, "test")
+	q := &question{request: v1.Request{Ask: v1.Line{Text: "Check the release schedule at https://example.org/private?key=hidden or contact foo@example.org"}}}
+	for _, phrase := range []string{"private", "hidden", "foo", "example.org", "from an earlier message", "lease", "example.org/private"} {
+		if got := s.progressSubject(q, phrase); got != "" {
+			t.Fatal("unverified subject", got)
+		}
+	}
+	for _, detail := range []string{"https://user:pass@example.org", "https://127.0.0.1/x", "metadata https://host.internal", "https://localhost", "private query"} {
+		if site := progressPageSite(detail); site != "" {
+			t.Fatal("unexpected site", site)
+		}
+	}
+	for _, line := range []string{"Checking another.org.", "Checking docs.example.org.", "Checking example.org/private.", "Checking example.org?key=hidden.", "Reading foo@example.org."} {
+		if progressSitesAllowed(line, "example.org") {
+			t.Fatal(line)
+		}
+	}
+	if !progressSitesAllowed("I'm checking example.org for the release schedule.", "example.org") {
+		t.Fatal("verified bare site should be allowed")
 	}
 }

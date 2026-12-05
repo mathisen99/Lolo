@@ -80,10 +80,6 @@ func (s *session) hostTool(j toolJob, a map[string]string) {
 		}
 		j.q.hostCalls[key] = true
 	}
-	ex := j.q.executions[j.call.CallID]
-	ex.operation = action
-	ex.done = false
-	j.q.executions[j.call.CallID] = ex
 	sessionCtx := s.ai.ctx
 	deadline := j.q.request.Deadline
 	go func() {
@@ -139,10 +135,7 @@ func cleanHostOutput(trace *control.Trace, out *hostops.Output) {
 }
 
 func (s *session) finishHost(c hostCompletion) {
-	c.job.q.stopProgressForTool(c.job.call.CallID)
-	ex := c.job.q.executions[c.job.call.CallID]
-	ex.done = true
-	c.job.q.executions[c.job.call.CallID] = ex
+	c.job.finishExecution()
 	cleanHostOutput(s.g.Trace, &c.result)
 	r := v1.ToolResult{Status: c.status, Count: 1, Data: c.result}
 	if c.job.q.ctx.Err() != nil || c.job.ctx.Err() != nil || !s.current(c.job.q) {

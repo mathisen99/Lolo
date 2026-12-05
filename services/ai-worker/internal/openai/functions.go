@@ -45,6 +45,15 @@ func (g *Generator) runFunction(ctx context.Context, q v1.Request, c call, round
 	if json.Unmarshal(c.args, &args) != nil || args == nil {
 		return out
 	}
+	// Presentation metadata travels outside the tool's strict argument schema.
+	var subject string
+	if phrase, ok := args["progress_subject"]; ok {
+		if phrase != nil && len(*phrase) <= 160 {
+			subject = strings.TrimSpace(*phrase)
+		}
+		delete(args, "progress_subject")
+		c.args, _ = json.Marshal(args)
+	}
 	if c.name == toolspec.Page.Name && len(args) == 2 && args["mode"] != nil && args["url"] != nil {
 		args["find"] = new(string)
 		args["cursor"] = new(string)
@@ -73,7 +82,7 @@ func (g *Generator) runFunction(ctx context.Context, q v1.Request, c call, round
 			return out
 		}
 	}
-	meta := v1.ToolCall{RequestID: q.ID, Name: c.name, CallID: c.id, Round: round, RoundUsage: selected}
+	meta := v1.ToolCall{RequestID: q.ID, Name: c.name, CallID: c.id, Round: round, RoundUsage: selected, ProgressSubject: subject}
 	if g.run != nil {
 		meta.Agent = g.run.id
 	}

@@ -44,7 +44,7 @@ What you can ask for depends on which services are connected and what your IRC r
 
 Admins manage channels and ignored users, review page requests, close feedback reports and clear spam or reply-loop pauses. The owner chooses admins, sets tool permissions and controls access to models. [Tool permissions](docs/operator-guide.md#tool-permissions-by-feature)
 
-After a disconnect, Lolo reconnects, reclaims its nick and rejoins its channels. It supports TLS, SASL and ZNC. Check uptime, lag and delivery in IRC, or follow requests, costs and game builds in the dashboard. The verified owner can run diagnostics, ping hosts and run Bash or installed jobs as the gateway’s Unix user. [Owner commands](docs/operator-guide.md#owner-host-commands)
+After a disconnect, Lolo reconnects, reclaims its nick and rejoins its channels. It supports TLS, SASL and ZNC. Check uptime, lag and delivery in IRC, or follow requests, costs and game builds in the dashboard. For a longer request, Lolo can post a progress update after 45 seconds. The verified owner can run diagnostics, ping hosts and run Bash or installed jobs as the gateway’s Unix user. [Owner commands](docs/operator-guide.md#owner-host-commands)
 
 ## Run your own
 

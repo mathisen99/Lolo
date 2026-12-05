@@ -3,20 +3,72 @@ package irc
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/lrstanley/girc"
+	"golang.org/x/net/publicsuffix"
 	"lolo.local/contracts/ircformat"
 	v1 "lolo.local/contracts/v1"
 	"lolo.local/irc-gateway/internal/addressing"
 	"lolo.local/irc-gateway/internal/state"
 )
 
-const (
-	activeProgressDelay = 30 * time.Second
-	progressDelay       = 45 * time.Second
-)
+const progressDelay = v1.ProgressDelay
+
+// Keep public progress independent of private arguments and diagnostic text.
+var progressPhrase = regexp.MustCompile(`^[\pL\pN][\pL\pM\pN .+’'-]*$`)
+var progressDomain = regexp.MustCompile(`(?i)(?:[a-z0-9-]+\.)+[a-z]{2,63}\b`)
+
+func (s *session) progressSubject(q *question, phrase string) string {
+	if phrase == "" || len(phrase) > 160 || !progressPhrase.MatchString(phrase) || s.g.Trace.ChatText(phrase) != phrase {
+		return ""
+	}
+	// Match whole words in public prose. A substring of a link, path, or
+	// email address in a mention is not a public subject for this purpose.
+	if !strings.Contains(" "+v1.ProgressQuestion(q.request.Ask.Text)+" ", " "+phrase+" ") {
+		return ""
+	}
+	return phrase
+}
+
+// Page authorizations carry the current URL, optionally preceded by the read mode.
+func progressPageSite(detail string) string {
+	_, raw, found := strings.Cut(detail, " ")
+	if !found {
+		raw = detail
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if _, icann := publicsuffix.PublicSuffix(host); !icann {
+		return ""
+	}
+	site, err := publicsuffix.EffectiveTLDPlusOne(host)
+	if err != nil || progressDomain.FindString(site) != site {
+		return ""
+	}
+	return site
+}
+
+// A bare domain is useful evidence of where a page is being checked. Only
+// the observed site may appear, without a path, query, credentials or port.
+func progressSitesAllowed(line, site string) bool {
+	if strings.ContainsAny(line, "/@\\") {
+		return false
+	}
+	for _, span := range progressDomain.FindAllStringIndex(line, -1) {
+		if !strings.EqualFold(line[span[0]:span[1]], site) || strings.HasPrefix(line[span[1]:], "?") ||
+			strings.HasPrefix(line[span[1]:], "#") || strings.HasPrefix(line[span[1]:], ":") {
+			return false
+		}
+	}
+	return true
+}
 
 type progressState struct {
 	ctx        context.Context
@@ -43,7 +95,7 @@ func (q *question) progressTool() (string, *v1.ProgressTool) {
 	if call == "" {
 		return "", nil
 	}
-	return call, &v1.ProgressTool{Name: oldest.name, Operation: oldest.operation}
+	return call, &v1.ProgressTool{Name: oldest.name, Operation: oldest.operation, Subject: oldest.subject, Site: oldest.site}
 }
 
 func (q *question) stopProgressForTool(call string) {
@@ -59,12 +111,16 @@ func (s *session) tickProgress(q *question, now time.Time, queued bool) {
 	}
 	if p.ctx == nil || p.ctx.Err() != nil {
 		wait := now.Sub(q.started)
-		if wait < activeProgressDelay || (queued && wait < progressDelay) || s.g.Worker == nil ||
+		if wait < progressDelay || s.g.Worker == nil ||
 			p.attempts >= 2 || now.Before(p.retryAt) {
 			return
 		}
 		call, activeTool := q.progressTool()
-		if !queued && activeTool == nil {
+		answering := !queued && activeTool == nil && q.models != nil
+		if answering {
+			_, answering = q.models.agents["main"]
+		}
+		if !queued && activeTool == nil && !answering {
 			return
 		}
 		if !s.current(q) {
@@ -78,11 +134,11 @@ func (s *session) tickProgress(q *question, now time.Time, queued bool) {
 				return
 			}
 		}
-		qry := v1.ProgressRequest{ReplyPreferences: prefs, ID: q.request.ID, Metered: q.request.Metered, Question: addressing.Body(q.request.Ask.Text, q.request.Bot, s.mapping), Queued: queued, WaitSeconds: int(wait.Seconds()), ActiveTool: activeTool}
+		qry := v1.ProgressRequest{ReplyPreferences: prefs, ID: q.request.ID, Metered: q.request.Metered, Question: addressing.Body(q.request.Ask.Text, q.request.Bot, s.mapping), Queued: queued, Answering: answering, WaitSeconds: int(wait.Seconds()), ActiveTool: activeTool}
 		ctx, cancel := context.WithTimeout(q.ctx, 12*time.Second)
 		result := make(chan v1.ProgressReply, 1)
 		*p = progressState{ctx: ctx, cancel: cancel, result: result, activeCall: call, queued: queued,
-			attempts: p.attempts + 1, retryAt: now.Add(activeProgressDelay)}
+			attempts: p.attempts + 1, retryAt: now.Add(progressDelay)}
 		go func() {
 			r, err := s.g.Worker.Progress(ctx, qry)
 			if err != nil {
@@ -107,7 +163,7 @@ func (s *session) tickProgress(q *question, now time.Time, queued bool) {
 		}
 		line := s.g.Trace.ChatText(strings.TrimSpace(r.Text))
 		lines := ircformat.Lines("", line, s.limit(q))
-		if r.ID != q.request.ID || r.Failure != "" || len(lines) != 1 || strings.Contains(line, "://") {
+		if r.ID != q.request.ID || r.Failure != "" || len(lines) != 1 || !progressSitesAllowed(line, q.executions[p.activeCall].site) {
 			s.activity(q, "progress_skipped", "Progress update unavailable", state.Event{Outcome: "skipped", Detail: r.Failure})
 			p.cancel()
 			return

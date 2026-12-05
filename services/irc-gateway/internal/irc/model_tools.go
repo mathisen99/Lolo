@@ -162,6 +162,9 @@ func (s *session) modelPhase(q *question, c v1.ToolCall) v1.ToolResult {
 			return v1.ToolResult{Status: "unavailable"}
 		}
 		delete(q.models.agents, c.Agent)
+		if c.Agent == "main" {
+			q.stopProgressForTool("")
+		}
 		s.activity(q, "agent_finish", "Model execution finished", state.Event{Detail: strings.TrimSpace(c.Agent + " " + s.g.Trace.ChatText(c.Detail)), Outcome: c.Status})
 		return v1.ToolResult{Status: "ok"}
 	}

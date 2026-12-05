@@ -9,13 +9,13 @@ Both processes serve HTTP/JSON over private Unix sockets. The gateway holds the 
 | Worker `POST /v1/model-requests` | Current routed chat. A `Request` with `model_default` carries the asker, bounded dialogue, grants and delivery budget. A `Reply` has the matching ID, answer and summary, usage, optional paste URL and source URLs, or a failure or silent decision. |
 | Worker `POST /v1/requests` | Same handler and reply type. The gateway chooses this path for requests without a model default. The worker retains the legacy non-routed path. |
 | Worker `POST /v1/pastes` | Compatibility upload using a request ID and original answer. Returns the ID and confirmed Botbin viewer URL. |
-| Worker `POST /v1/progress` | Public question, queue or active-tool state and optional presentation preferences. Returns an optional status line, usage or failure for that ID. |
+| Worker `POST /v1/progress` | Public question, queue, active tool or answering state, and optional presentation preferences. An active tool may carry a public subject and the domain of an authorized page read. Returns an optional status line, usage or failure for that ID. |
 | Worker `GET /health` | HTTP 204 while listening. |
 | Worker `POST /v1/game-jobs`, `POST /v1/game-receipts` | Optional streamed game build and publication reconciliation by job ID. |
 | Worker `POST /v1/feeds/fetch`, `POST /v1/feeds/free-account` | Feed snapshot or public account timeline, respectively. Return items, validators, retry information or a bounded failure. The first path also accepts social reads from older gateways. |
 | Worker `POST /v1/feeds/classify` | Batch of news candidates. Returns relevance/duplication decisions and provider usage. |
 | Worker `POST /v1/news/embeddings` | Batch of archive texts. Returns vectors and measured input when available. |
-| Gateway `POST /v1/tools` | Active request, call ID, phase, round and applicable function, operation and arguments. Returns status, result data, counts and optional resource or source URLs. Model lifecycle and scope-check receipts also use this route. |
+| Gateway `POST /v1/tools` | Active request, call ID, phase, round and applicable function, operation and arguments. Returns status, result data, counts and optional resource or source URLs. The optional `progress_subject` is separate from execution arguments. The gateway checks it against the originating public question. Model lifecycle and scope-check receipts also use this route. |
 | Gateway `POST /v1/tools/game` | Larger request envelope for an authorized `create_game` execution with attached artwork. |
 | Gateway `POST /v1/meter` | Begin or finish a billing operation by request and receipt ID. Returns a JSON boolean for acceptance or authorization denial. Invalid input or a storage conflict returns an HTTP error. |
 
