@@ -125,8 +125,15 @@ func (s *session) replySettings(q *question) (v1.Facts, error) {
 	if err != nil {
 		return v1.Facts{}, err
 	}
-	rules, err := s.g.DB.ChannelRules(q.ctx, q.key)
-	return v1.Facts{ReplyPreferences: prefs, ChannelRules: rules}, err
+	role, err := s.g.DB.Role(q.mask)
+	if err != nil {
+		return v1.Facts{}, err
+	}
+	facts := v1.Facts{ReplyPreferences: prefs, ChannelRulesExempt: role == "owner"}
+	if !facts.ChannelRulesExempt {
+		facts.ChannelRules, err = s.g.DB.ChannelRules(q.ctx, q.key)
+	}
+	return facts, err
 }
 
 func (s *session) startQuestions() {

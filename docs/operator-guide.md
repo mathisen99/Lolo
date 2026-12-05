@@ -351,7 +351,7 @@ The gateway also handles registration, reconnects, nick recovery, paced delivery
 
 ## Channel rules
 
-A Lolo admin or the verified owner can say “Lolo, refuse questions about politics and religion in this channel from now on.” Lolo saves that instruction for everyone it answers in the current room on this network. The rule survives restarts and takes precedence over personal reply preferences. Anyone can ask “Lolo, what rules do you follow here?” To change or remove a rule, ask in the same room, for example “Lolo, remove the rule about politics and religion.”
+A Lolo admin or the verified owner can say “Lolo, refuse questions about politics and religion in this channel from now on.” Lolo applies that rule to questions from ordinary members and admins in this room on this network. The verified bot owner can ask about excluded topics. The exemption follows the person who asked, including when Lolo addresses its reply to someone else. The rule survives restarts and takes precedence over personal reply preferences. Anyone can ask “Lolo, what rules do you follow here?” To change or remove a rule, ask in the same room, for example “Lolo, remove the rule about politics and religion.”
 
 ## Bug reports, feature requests and reply preferences
 

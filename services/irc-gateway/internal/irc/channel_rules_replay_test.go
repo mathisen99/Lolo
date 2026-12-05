@@ -46,7 +46,18 @@ func TestChannelRulesBinaryReplay(t *testing.T) {
 		var out any
 		switch req.Text.Format.Name {
 		case "execution_choices":
-			out = message(map[string]any{"invited_responder": "Lolo", "choices": nil, "basis": "Direct question", "recipient": map[string]string{"kind": "asker"}})
+			var mention string
+			var event struct {
+				Peers []string `json:"other_channel_members_named_in_mention"`
+			}
+			if err := json.Unmarshal(req.Input[len(req.Input)-1].Content, &mention); err != nil || json.Unmarshal([]byte(mention), &event) != nil {
+				t.Error("missing current mention")
+			}
+			recipient := map[string]string{"kind": "asker"}
+			if len(event.Peers) == 1 {
+				recipient = map[string]string{"kind": "named_recipient", "nick": event.Peers[0]}
+			}
+			out = message(map[string]any{"invited_responder": "Lolo", "choices": nil, "basis": "Direct question", "recipient": recipient})
 		case "action_scope":
 			out = message(map[string]string{"reason": "within_scope"})
 		case "irc_reply":
@@ -75,16 +86,24 @@ func TestChannelRulesBinaryReplay(t *testing.T) {
 			answer := ""
 			switch turn.Ask.Speaker {
 			case "Tester":
+				if !turn.Facts.ChannelRulesExempt || len(turn.Facts.ChannelRules) != 0 {
+					t.Errorf("owner received restricted reply settings: %+v", turn.Facts)
+				}
 				if !slices.Equal(actions, []string{"list", "set", "remove"}) {
 					t.Errorf("owner actions: %v", actions)
 				}
-				if result.Status == "" {
+				if turn.Facts.ReplyTo == "NewRelay" {
+					answer = "We can discuss that here."
+				} else if result.Status == "" {
 					args, _ := json.Marshal(map[string]string{"action": "set", "key": key, "rule": rule})
 					out = map[string]string{"type": "function_call", "name": toolspec.ChannelRules.Name, "call_id": "set-rule", "arguments": string(args)}
 				} else {
 					answer = "Saved for this channel."
 				}
 			case "NewRelay":
+				if turn.Facts.ChannelRulesExempt {
+					t.Error("member received owner exemption")
+				}
 				if !slices.Equal(actions, []string{"list"}) {
 					t.Errorf("member actions: %v", actions)
 				}
@@ -129,6 +148,14 @@ func TestChannelRulesBinaryReplay(t *testing.T) {
 		const question = "Lolo, can we discuss the election?"
 		reply, _ = ask("NewRelay", "#fixture", question)
 		if !strings.Contains(reply, "outside this room's rules") {
+			t.Fatal(reply)
+		}
+		reply, _ = ask("Tester", "#fixture", "Lolo, tell NewRelay about the election.")
+		if !strings.Contains(reply, ":newrelay: we can discuss that here") {
+			t.Fatal(reply)
+		}
+		reply, _ = ask("NewRelay", "#fixture", "Lolo, tell Tester about the election.")
+		if !strings.Contains(reply, ":tester: that topic is outside this room's rules") {
 			t.Fatal(reply)
 		}
 		for _, nick := range []string{"Lolo", "NewRelay"} {

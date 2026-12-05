@@ -108,7 +108,7 @@ The gateway checks the identity of the person who asked. A normal member can use
 | Feature | Tools | Default access and scope |
 | --- | --- | --- |
 | Conversation and reply preferences | `history_search`, `address_reply`, `reply_preferences` | Members can search this channel, ask Lolo to answer the original speaker, and set their own reply preferences. Moderators can manage another member’s preferences. |
-| Channel rules | `channel_rules` | Members can list the current room’s rules. Admins and the verified bot owner can set, replace or remove them. Saved rules apply to everyone in that channel. |
+| Channel rules | `channel_rules` | Members can list the current room’s rules. Admins and the verified bot owner can set, replace or remove them. Saved rules apply to everyone who asks except the verified bot owner. |
 | IRC lookups | `channel_state`, `irc_whois`, `owner_info`, `local_time` | Members can check the channel topic and roster, a member’s public WHOIS, Lolo’s creator and network owner, or the time in a named zone. Network-wide WHOIS starts at admin. |
 | Reminders and notes | `manage_reminders`, `manage_notes` | Members can manage their reminders and channel bookmarks, and list or search their own notes across channels on the same network. Moderators can also edit shared notes. |
 | Market lookups and paper trading | `market_data`, `trading_game` | Members can look up public prices and manage their own fictional positions. Each operation has its own permission. |

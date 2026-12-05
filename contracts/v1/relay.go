@@ -36,12 +36,13 @@ type Attempt struct {
 	Steps   []StepResult `json:"tool_results,omitempty"`
 }
 type Facts struct {
-	ApprovedPage     string                `json:"approved_page_brief,omitempty"`
-	ReplyTo          string                `json:"reply_to,omitempty"`
-	PreviousFailure  *Attempt              `json:"previous_answer_failure,omitempty"`
-	ReplyPreferences map[string]string     `json:"reply_preferences,omitempty"`
-	ChannelRules     map[string]string     `json:"channel_rules,omitempty"`
-	Evidence         map[string]ToolResult `json:"evidence,omitempty"`
+	ApprovedPage       string                `json:"approved_page_brief,omitempty"`
+	ReplyTo            string                `json:"reply_to,omitempty"`
+	PreviousFailure    *Attempt              `json:"previous_answer_failure,omitempty"`
+	ReplyPreferences   map[string]string     `json:"reply_preferences,omitempty"`
+	ChannelRules       map[string]string     `json:"channel_rules,omitempty"`
+	ChannelRulesExempt bool                  `json:"channel_rules_exempt,omitempty"` // The gateway verified the original asker as the bot owner.
+	Evidence           map[string]ToolResult `json:"evidence,omitempty"`
 
 	Network  string   `json:"network,omitempty"`
 	Now      string   `json:"now,omitempty"`
