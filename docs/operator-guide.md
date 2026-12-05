@@ -349,6 +349,10 @@ The README lists every registered tool, its default role and what it can do. For
 
 The gateway also handles registration, reconnects, nick recovery, paced delivery, automatic reply protection and scheduled alerts. The dashboard reads gateway events independently of the AI worker.
 
+## Channel rules
+
+A Lolo admin or the verified owner can say “Lolo, refuse questions about politics and religion in this channel from now on.” Lolo saves that instruction for everyone it answers in the current room on this network. The rule survives restarts and takes precedence over personal reply preferences. Anyone can ask “Lolo, what rules do you follow here?” To change or remove a rule, ask in the same room, for example “Lolo, remove the rule about politics and religion.”
+
 ## Bug reports, feature requests and reply preferences
 
 Tell Lolo about a problem with the bot or suggest an improvement in a channel mention. Lolo can file either kind of report and return its ID. Admins and the owner can ask to list open or closed reports, filter by kind, or close one or more reports by ID in one message. A follow-up can refer to reports Lolo just listed. A batch closes together once every selected ID is found on the network. Reports are saved for the IRC network and survive restarts.

@@ -40,6 +40,7 @@ type Facts struct {
 	ReplyTo          string                `json:"reply_to,omitempty"`
 	PreviousFailure  *Attempt              `json:"previous_answer_failure,omitempty"`
 	ReplyPreferences map[string]string     `json:"reply_preferences,omitempty"`
+	ChannelRules     map[string]string     `json:"channel_rules,omitempty"`
 	Evidence         map[string]ToolResult `json:"evidence,omitempty"`
 
 	Network  string   `json:"network,omitempty"`

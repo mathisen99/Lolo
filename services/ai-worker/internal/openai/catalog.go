@@ -37,7 +37,7 @@ func advertised(grants toolspec.Grants, youtubeEnabled bool, q v1.Request) []res
 		var operationField string
 		choices := ops
 		switch f.Name {
-		case toolspec.MarketData.Name, toolspec.TradingGame.Name, toolspec.FeedWatches.Name, toolspec.Reports.Name, toolspec.Reminders.Name, toolspec.Files.Name, toolspec.Notes.Name, toolspec.PageStatus.Name:
+		case toolspec.MarketData.Name, toolspec.TradingGame.Name, toolspec.FeedWatches.Name, toolspec.Reports.Name, toolspec.Reminders.Name, toolspec.Files.Name, toolspec.Notes.Name, toolspec.ChannelRules.Name, toolspec.PageStatus.Name:
 			operationField = "action"
 		case toolspec.History.Name:
 			operationField = "scope"

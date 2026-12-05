@@ -95,7 +95,7 @@ func (s *session) executeGateway(j toolJob) {
 			return
 		}
 		logAction = a["action"]
-	case toolspec.MarketData.Name, toolspec.TradingGame.Name, toolspec.FeedWatches.Name, toolspec.Notes.Name, toolspec.PageStatus.Name, toolspec.Reports.Name, toolspec.Reminders.Name:
+	case toolspec.MarketData.Name, toolspec.TradingGame.Name, toolspec.FeedWatches.Name, toolspec.Notes.Name, toolspec.ChannelRules.Name, toolspec.PageStatus.Name, toolspec.Reports.Name, toolspec.Reminders.Name:
 		op = a["action"]
 	case toolspec.Preferences.Name:
 		op, preferenceTarget = s.preferenceTarget(q, a["nick"])
@@ -153,6 +153,8 @@ func (s *session) executeGateway(j toolJob) {
 		s.toolDone(j, s.requestPage(j, a["brief"], a["url"]))
 	case toolspec.Notes.Name:
 		s.toolDone(j, s.manageNotes(j, a))
+	case toolspec.ChannelRules.Name:
+		s.toolDone(j, s.channelRules(j, a))
 	case toolspec.PageStatus.Name:
 		s.toolDone(j, s.pageStatus(j, a))
 	case toolspec.PageRequest.Name:

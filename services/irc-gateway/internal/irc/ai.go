@@ -120,6 +120,15 @@ func (s *session) current(q *question) bool {
 	}
 	return true
 }
+func (s *session) replySettings(q *question) (v1.Facts, error) {
+	prefs, err := s.g.DB.ReplyPreferences(q.ctx, q.mask)
+	if err != nil {
+		return v1.Facts{}, err
+	}
+	rules, err := s.g.DB.ChannelRules(q.ctx, q.key)
+	return v1.Facts{ReplyPreferences: prefs, ChannelRules: rules}, err
+}
+
 func (s *session) startQuestions() {
 	a := s.ai
 	kept := a.queue[:0]
@@ -151,14 +160,15 @@ func (s *session) startQuestions() {
 				continue
 			}
 		}
-		prefs, err := s.g.DB.ReplyPreferences(q.ctx, q.mask)
+		facts, err := s.replySettings(q)
 		if err != nil {
-			s.activity(q, "failure", "Could not read reply preferences", state.Event{Level: "ERROR", Outcome: "storage_unavailable"})
+			s.activity(q, "failure", "Could not read reply settings", state.Event{Level: "ERROR", Outcome: "storage_unavailable"})
 			s.statusNotice(q, "settings_unavailable")
 			q.stop()
 			continue
 		}
-		q.request.Facts = v1.Facts{Network: s.network(), Now: localNow(time.Now()), ReplyPreferences: prefs}
+		facts.Network, facts.Now = s.network(), localNow(time.Now())
+		q.request.Facts = facts
 		var prior *v1.Attempt
 		flush, cancel := context.WithTimeout(q.ctx, 250*time.Millisecond)
 		err = s.g.Journal.Flush(flush)

@@ -126,15 +126,15 @@ func (s *session) tickProgress(q *question, now time.Time, queued bool) {
 		if !s.current(q) {
 			return
 		}
-		prefs := q.request.Facts.ReplyPreferences
+		facts := q.request.Facts
 		if queued {
 			var err error
-			prefs, err = s.g.DB.ReplyPreferences(q.ctx, q.mask)
+			facts, err = s.replySettings(q)
 			if err != nil {
 				return
 			}
 		}
-		qry := v1.ProgressRequest{ReplyPreferences: prefs, ID: q.request.ID, Metered: q.request.Metered, Question: addressing.Body(q.request.Ask.Text, q.request.Bot, s.mapping), Queued: queued, Answering: answering, WaitSeconds: int(wait.Seconds()), ActiveTool: activeTool}
+		qry := v1.ProgressRequest{ReplyPreferences: facts.ReplyPreferences, ChannelRules: facts.ChannelRules, ID: q.request.ID, Metered: q.request.Metered, Question: addressing.Body(q.request.Ask.Text, q.request.Bot, s.mapping), Queued: queued, Answering: answering, WaitSeconds: int(wait.Seconds()), ActiveTool: activeTool}
 		ctx, cancel := context.WithTimeout(q.ctx, 12*time.Second)
 		result := make(chan v1.ProgressReply, 1)
 		*p = progressState{ctx: ctx, cancel: cancel, result: result, activeCall: call, queued: queued,

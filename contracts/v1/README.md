@@ -47,6 +47,8 @@ With `network_personal_notes`, the worker includes a `channel` field in `manage_
 
 The optional `host_actions` flag enables the owner Bash actions for offline diagnostics, host ping and installed jobs. The separate `host_shell` flag selects the owner host shell schema. With neither flag, the worker retains the original command-only diagnostic interface. Reminders are a gateway function advertised through `tool_access`.
 
+The optional `facts.channel_rules` map carries standing reply rules for the request’s network and case-folded channel. Progress requests carry the same optional map as `channel_rules`. Rules apply across recipients. The `channel_rules` tool uses the request channel and exposes only the actions in its grant. Older gateways omit the map and grant.
+
 The gateway advertises notes, transcripts, file operations, revision requests and page editing through their named grants. File handles and page drafts belong to one worker request. A revision authorization carries the original viewer URL in the call detail so the gateway can check the publication's network, channel and any single-use approval. A successful commit reports that same URL. Publication, a gateway socket write and an echo from the connected IRC peer are separate observations.
 
 ## Background game jobs

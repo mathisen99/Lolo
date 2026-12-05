@@ -26,7 +26,10 @@ type preferenceReader interface {
 }
 
 func readPreferences(ctx context.Context, db preferenceReader, network, person string) (map[string]string, error) {
-	rows, err := db.QueryContext(ctx, "SELECT label,rule FROM reply_preferences WHERE network=? AND person=?", network, person)
+	return readRules(db.QueryContext(ctx, "SELECT label,rule FROM reply_preferences WHERE network=? AND person=?", network, person))
+}
+
+func readRules(rows *sql.Rows, err error) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +69,13 @@ func (s *Store) SetPreference(ctx context.Context, actor, target, label, rule st
 		return err
 	}
 	// Bound the serialized preferences included alongside the ask and recent history.
-	prefs, err := readPreferences(ctx, tx, s.Network, person)
+	if err := checkRuleBudget(readPreferences(ctx, tx, s.Network, person)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func checkRuleBudget(prefs map[string]string, err error) error {
 	if err != nil {
 		return err
 	}
@@ -77,5 +86,5 @@ func (s *Store) SetPreference(ctx context.Context, actor, target, label, rule st
 	if len(encoded) > 1200 || len(prefs) > 12 {
 		return ErrPreferenceLimit
 	}
-	return tx.Commit()
+	return nil
 }

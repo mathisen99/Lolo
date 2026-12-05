@@ -19,6 +19,7 @@ func TestProgressFactsKeepSharedLinkSeparateFromSearch(t *testing.T) {
 		Context:          []v1.ProgressLine{{Speaker: "Lolo", Text: "advent of code"}},
 		ActiveTool:       &v1.ProgressTool{Name: toolspec.Search.Name},
 		ReplyPreferences: map[string]string{"language": "English"},
+		ChannelRules:     map[string]string{"topics": "Leave elections out."},
 	}
 	raw := progressInput(q)
 	if raw != nil {
@@ -27,14 +28,15 @@ func TestProgressFactsKeepSharedLinkSeparateFromSearch(t *testing.T) {
 	q.Question = "Which release " + file
 	raw = progressInput(q)
 	var fields struct {
-		Wait     int          `json:"wait_seconds"`
-		Tool     observedTool `json:"observed_tool"`
-		Question string       `json:"public_question"`
+		Wait     int               `json:"wait_seconds"`
+		Tool     observedTool      `json:"observed_tool"`
+		Question string            `json:"public_question"`
+		Rules    map[string]string `json:"channel_rules"`
 	}
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if fields.Wait != 45 || fields.Tool.Name != toolspec.Search.Name || fields.Tool.Description != toolspec.Search.Description || fields.Question != "Which release" {
+	if fields.Wait != 45 || fields.Tool.Name != toolspec.Search.Name || fields.Tool.Description != toolspec.Search.Description || fields.Question != "Which release" || fields.Rules["topics"] != "Leave elections out." {
 		t.Fatal(fields)
 	}
 	for _, text := range []string{file, "Mira", "advent of code", "request"} {

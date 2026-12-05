@@ -92,7 +92,7 @@ func RoleFloor(rule string) Level {
 		return OwnerOnly
 	case Python.Name + ".network", Spending.Name + ".others":
 		return OwnerOnly
-	case Preferences.Name + ".others", Reports.Name + ".list", Reports.Name + ".close":
+	case Preferences.Name + ".others", Reports.Name + ".list", Reports.Name + ".close", ChannelRules.Name + ".set", ChannelRules.Name + ".remove":
 		return Admin
 	}
 	return Normal

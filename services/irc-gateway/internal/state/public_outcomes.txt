@@ -224,6 +224,7 @@ requested_transcript_language_unavailable
 requester_or_publish_permission_unavailable
 requires_user_service
 revision_already_committed
+rule_not_found
 scrimshaw_delivery_unconfirmed
 scrimshaw_publish_rejected
 scrimshaw_source_unavailable

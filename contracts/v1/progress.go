@@ -42,6 +42,7 @@ type ProgressRequest struct {
 	Context          []ProgressLine    `json:"recent_exchange,omitempty"`
 	PreviousFailure  *Attempt          `json:"previous_answer_failure,omitempty"`
 	ReplyPreferences map[string]string `json:"reply_preferences,omitempty"`
+	ChannelRules     map[string]string `json:"channel_rules,omitempty"`
 	Metered          bool              `json:"metered,omitempty"`
 	ID               string            `json:"id"`
 	Bot              string            `json:"bot"`
