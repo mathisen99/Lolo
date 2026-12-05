@@ -45,6 +45,11 @@ func (s *session) executeGateway(j toolJob) {
 		spec = toolspec.BasicTradingGame
 	}
 	fields := spec.Fields
+	if c.Name == toolspec.Notes.Name && q.request.NetworkPersonalNotes {
+		if _, ok := a["channel"]; ok {
+			fields = toolspec.NetworkNotes.Fields
+		}
+	}
 	if c.Name == toolspec.HostBash.Name {
 		// Stable gateway wire contract, also used by already-deployed workers.
 		fields = map[string]string{"action": "", "input": ""}

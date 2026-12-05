@@ -6,7 +6,7 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 	"lolo.local/ai-worker/internal/features/attachment"
 	"lolo.local/ai-worker/internal/features/citations"
-	"lolo.local/ai-worker/internal/meter"
+	"lolo.local/ai-worker/internal/responsetext"
 	"lolo.local/contracts/ircformat"
 	v1 "lolo.local/contracts/v1"
 )
@@ -23,12 +23,13 @@ func (g *Generator) explainVerificationGap(ctx context.Context, q v1.Request, re
 	}
 	p.MaxOutputTokens = sdk.Int(512)
 	p.Input.OfInputItemList = append(p.Input.OfInputItemList, responses.ResponseInputItemParamOfMessage("A verified calculation could not be completed. Give a brief useful answer in the speaker's language from the successful tool outputs already available. Identify the specific unfinished work and why. Omit unchecked derived figures and claims of completed publication. Describe only the verification that actually occurred.", "developer"))
-	resp, err := meter.Response(ctx, g.client, "openai.chat", p)
+	resp, err := g.answerResponse(ctx, &reply, p)
 	if err != nil {
+		if responsetext.IsRefusal(err) {
+			return v1.Reply{ID: q.ID, Usage: reply.Usage, Failure: "provider_refusal"}
+		}
 		return unverifiedMath(reply)
 	}
-	addUsage(&reply.Usage, *responseUsage(resp))
-	reply.Usage.Rounds++
 	if needsEvidence, _ := (mathEvidence(nil)).mathDraft(resp); resp.Status != "completed" || needsEvidence {
 		return unverifiedMath(reply)
 	}
@@ -48,12 +49,13 @@ func (g *Generator) compactFinal(ctx context.Context, q v1.Request, reply v1.Rep
 	}
 	p.MaxOutputTokens = sdk.Int(512)
 	p.Input.OfInputItemList = append(p.Input.OfInputItemList, responses.ResponseInputItemParamOfMessage("Your draft will not fit IRC. Rewrite it as at most three short IRC lines. Keep the evidence the speaker asked for, including requested source links, concrete quantities, units and limitations. Drop background and decorative emphasis before dropping the figures.", "developer"))
-	resp, err := meter.Response(ctx, g.client, "openai.chat", p)
+	resp, err := g.answerResponse(ctx, &reply, p)
 	if err != nil {
+		if responsetext.IsRefusal(err) {
+			return v1.Reply{ID: q.ID, Usage: reply.Usage, Failure: "provider_refusal"}
+		}
 		return reply
 	}
-	addUsage(&reply.Usage, *responseUsage(resp))
-	reply.Usage.Rounds++
 	compact := reply
 	readAnswer(&compact, resp, sources, attachment.AvailableLinks(q)...)
 	if needsEvidence, supported := evidence.mathDraft(resp); compact.Failure == "" && (!needsEvidence || supported) && len(ircformat.Lines(q.ReplyNick(), compact.Answer, q.ReplyBytes)) > 0 {

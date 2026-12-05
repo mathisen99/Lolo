@@ -57,6 +57,8 @@ func failureSummary(code string) string {
 		return "OpenAI reported a rate or quota limit"
 	case "provider_configuration":
 		return "OpenAI rejected the model or request settings"
+	case "provider_refusal":
+		return "OpenAI declined the request under its safety rules"
 	case "provider_unavailable":
 		return "OpenAI could not complete the request"
 	case "question_too_long":

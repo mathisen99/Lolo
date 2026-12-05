@@ -153,6 +153,9 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 			usage.Reasoning += resp.Usage.OutputTokensDetails.ReasoningTokens
 			usage.Cached += resp.Usage.InputTokensDetails.CachedTokens
 			usage.CacheWrite += resp.Usage.InputTokensDetails.CacheWriteTokens
+			if responsetext.Refused(resp) {
+				return nil, responsetext.ErrRefusal
+			}
 			if resp.Status != "incomplete" || resp.IncompleteDetails.Reason != "max_output_tokens" || retried || router.Err() != nil {
 				return resp, nil
 			}
@@ -191,6 +194,9 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 			params.Tools = nil
 		}
 		resp, err = next()
+	}
+	if responsetext.IsRefusal(err) {
+		return modelpolicy.Route{}, usage, responsetext.ErrRefusal
 	}
 	if err != nil || resp.Status != "completed" {
 		return modelpolicy.Route{}, usage, errors.New("routing response unavailable")

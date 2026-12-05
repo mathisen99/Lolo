@@ -10,6 +10,7 @@ import (
 	"lolo.local/ai-worker/internal/features/publicweb"
 	"lolo.local/ai-worker/internal/features/youtube"
 	"lolo.local/ai-worker/internal/meter"
+	"lolo.local/ai-worker/internal/responsetext"
 	"lolo.local/contracts/modelpolicy"
 	"lolo.local/contracts/toolspec"
 	"lolo.local/contracts/unixhttp"
@@ -122,19 +123,12 @@ func (g *Generator) generate(ctx context.Context, q v1.Request, profile modelpol
 			return reply
 		}
 		params.MaxOutputTokens = sdk.Int(remaining)
-		reply.Usage.Rounds++
-		resp, err := meter.Response(ctx, g.client, "openai.chat", params)
+		resp, err := g.answerResponse(ctx, &reply, params)
 		if err != nil {
 			reply.Failure = providerFailure(err)
 			return reply
 		}
 
-		u := resp.Usage
-		reply.Usage.Input += u.InputTokens
-		reply.Usage.Output += u.OutputTokens
-		reply.Usage.Cached += u.InputTokensDetails.CachedTokens
-		reply.Usage.CacheWrite += u.InputTokensDetails.CacheWriteTokens
-		reply.Usage.Reasoning += u.OutputTokensDetails.ReasoningTokens
 		if q.Tools && resp.Status == "completed" && round < 2 && g.toolOutputs(ctx, q, &params, resp, &used, round+1) {
 			continue
 		}
@@ -145,12 +139,30 @@ func (g *Generator) generate(ctx context.Context, q v1.Request, profile modelpol
 	return reply
 }
 
+// Account for completed provider calls even when the response is a refusal.
+// Stop before handling any tool calls or partial text from a filtered turn.
+func (g *Generator) answerResponse(ctx context.Context, reply *v1.Reply, params responses.ResponseNewParams) (*responses.Response, error) {
+	reply.Usage.Rounds++
+	resp, err := meter.Response(ctx, g.client, "openai.chat", params)
+	if err != nil {
+		return nil, err
+	}
+	addUsage(&reply.Usage, *responseUsage(resp))
+	if responsetext.Refused(resp) {
+		return nil, responsetext.ErrRefusal
+	}
+	return resp, nil
+}
+
 func responseUsage(resp *responses.Response) *v1.Usage {
 	u := resp.Usage
 	return &v1.Usage{Input: u.InputTokens, Output: u.OutputTokens, Cached: u.InputTokensDetails.CachedTokens, CacheWrite: u.InputTokensDetails.CacheWriteTokens, Reasoning: u.OutputTokensDetails.ReasoningTokens}
 }
 
 func providerFailure(err error) string {
+	if responsetext.IsRefusal(err) {
+		return "provider_refusal"
+	}
 	if errors.Is(err, meter.ErrModelDenied) {
 		return "model_authorization_changed"
 	}

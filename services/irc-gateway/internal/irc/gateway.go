@@ -38,10 +38,11 @@ type Config struct {
 	Address, Nick, User, Pass, OnlyChannel, InitialChannel string
 	PrivateOwnerClaim, GameJobs                            bool
 	RegistrationTimeout, PingInterval, PongTimeout         time.Duration
+	MentionWait                                            time.Duration
 }
 
 func ConfigFromEnv() (Config, error) {
-	c := Config{Address: os.Getenv("IRC_TLS_ADDRESS"), Nick: os.Getenv("IRC_NICK"), User: os.Getenv("IRC_SASL_USERNAME"), Pass: os.Getenv("IRC_SASL_PASSWORD"), RegistrationTimeout: 35 * time.Second, PingInterval: 90 * time.Second, PongTimeout: 30 * time.Second}
+	c := Config{Address: os.Getenv("IRC_TLS_ADDRESS"), Nick: os.Getenv("IRC_NICK"), User: os.Getenv("IRC_SASL_USERNAME"), Pass: os.Getenv("IRC_SASL_PASSWORD"), RegistrationTimeout: 35 * time.Second, PingInterval: 90 * time.Second, PongTimeout: 30 * time.Second, MentionWait: defaultMentionWait}
 	if err := configureMarket(&c); err != nil {
 		return c, err
 	}

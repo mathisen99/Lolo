@@ -7,6 +7,7 @@ import (
 	"lolo.local/ai-worker/internal/features/artifacts"
 	"lolo.local/ai-worker/internal/features/modelrouting"
 	"lolo.local/ai-worker/internal/meter"
+	"lolo.local/ai-worker/internal/responsetext"
 	"lolo.local/contracts/modelpolicy"
 	"lolo.local/contracts/toolspec"
 	v1 "lolo.local/contracts/v1"
@@ -58,6 +59,9 @@ func (g *Generator) routed(ctx context.Context, q v1.Request) v1.Reply {
 	}
 	fail.Usage = usage
 	if err != nil {
+		if responsetext.IsRefusal(err) {
+			fail.Failure = "provider_refusal"
+		}
 		return fail
 	}
 	if route.Silent {

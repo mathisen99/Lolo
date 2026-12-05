@@ -8,28 +8,62 @@ import (
 
 const noteSchema = `CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY,network TEXT NOT NULL,room TEXT NOT NULL,author TEXT NOT NULL,scope TEXT NOT NULL,body TEXT NOT NULL,created INTEGER NOT NULL,origin TEXT NOT NULL, UNIQUE(network,room,author,origin,scope,body));
 CREATE INDEX IF NOT EXISTS notes_room ON notes(network,room,scope,author);
+CREATE INDEX IF NOT EXISTS notes_personal_author ON notes(network,author,id) WHERE scope='personal';
 CREATE TABLE IF NOT EXISTS page_receipts(network TEXT NOT NULL,room TEXT NOT NULL,url TEXT NOT NULL,build TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(network,room,url));`
 
 type Note struct {
-	ID   int64  `json:"id"`
-	Text string `json:"text"`
+	ID      int64  `json:"id"`
+	Text    string `json:"text"`
+	Channel string `json:"channel"`
 }
 
-func (s *Store) Notes(ctx context.Context, room, mask, scope, find string) ([]Note, error) {
-	rows, e := s.QueryContext(ctx, `SELECT id,body FROM notes WHERE network=? AND room=? AND scope=? AND (scope='channel' OR author=?) AND instr(lower(body),lower(?))>0 ORDER BY id DESC LIMIT 50`, s.Network, room, scope, mask, find)
+type NotePage struct {
+	Notes      []Note `json:"notes"`
+	NextBefore int64  `json:"next_before,omitempty"`
+}
+
+func (s *Store) Notes(ctx context.Context, room, mask, scope, find string, before int64) (NotePage, error) {
+	const pageSize = 50
+	query := `SELECT id,body,room FROM notes WHERE network=?`
+	args := []any{s.Network}
+	switch scope {
+	case "personal":
+		query += ` AND scope='personal' AND author=?`
+		args = append(args, mask)
+	case "channel":
+		if room == "" {
+			return NotePage{}, ErrDenied
+		}
+		query += ` AND scope='channel'`
+	default:
+		return NotePage{}, ErrDenied
+	}
+	if room != "" {
+		query += ` AND room=?`
+		args = append(args, room)
+	}
+	if before > 0 {
+		query += ` AND id<?`
+		args = append(args, before)
+	}
+	rows, e := s.QueryContext(ctx, query+` AND instr(lower(body),lower(?))>0 ORDER BY id DESC LIMIT ?`, append(args, find, pageSize+1)...)
 	if e != nil {
-		return nil, e
+		return NotePage{}, e
 	}
 	defer rows.Close()
-	out := []Note{}
+	page := NotePage{Notes: []Note{}}
 	for rows.Next() {
-		var n Note
-		if e = rows.Scan(&n.ID, &n.Text); e != nil {
-			return nil, e
+		if len(page.Notes) == pageSize {
+			page.NextBefore = page.Notes[pageSize-1].ID
+			break
 		}
-		out = append(out, n)
+		var n Note
+		if e = rows.Scan(&n.ID, &n.Text, &n.Channel); e != nil {
+			return NotePage{}, e
+		}
+		page.Notes = append(page.Notes, n)
 	}
-	return out, rows.Err()
+	return page, rows.Err()
 }
 func (s *Store) ChangeNote(ctx context.Context, room, mask, scope, op, body, request string, id int64) (int64, error) {
 	if op == "save" {

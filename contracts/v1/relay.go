@@ -50,8 +50,9 @@ type Facts struct {
 	Complete bool     `json:"complete,omitempty"`
 }
 type Request struct {
-	BatchReportClose bool     `json:"batch_report_close,omitempty"`
-	MentionedMembers []string `json:"mentioned_members,omitempty"` // Verified peers named in the current message; routing context only.
+	NetworkPersonalNotes bool     `json:"network_personal_notes,omitempty"`
+	BatchReportClose     bool     `json:"batch_report_close,omitempty"`
+	MentionedMembers     []string `json:"mentioned_members,omitempty"` // Verified peers named in the current message; routing context only.
 
 	TradingOrderTerms bool `json:"trading_order_terms,omitempty"`
 

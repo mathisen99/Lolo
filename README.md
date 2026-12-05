@@ -23,7 +23,7 @@ What you can ask for depends on which services are connected and what your IRC r
 
 ### Around the channel
 
-- [**Chat**](docs/operator-guide.md#conversation-and-memory). Ask what you missed, count mentions of a topic or have Lolo answer someone else’s question. It remembers your reply preferences. It can check the roster, topic, WHOIS, bot owner or time in another city.
+- [**Chat**](docs/operator-guide.md#conversation-and-memory). Ask what you missed, count mentions of a topic or have Lolo answer someone else’s question. After you tag Lolo, it waits 1.5 seconds for a correction or pasted lines from you in the same channel. It remembers your reply preferences. It can check the roster, topic, WHOIS, bot owner or time in another city.
 - [**Reminders and notes**](docs/operator-guide.md#reminders). Remind yourself or a friend at a set time, on a schedule or on their next join. Move or cancel a reminder, keep personal notes or share bookmarks the channel can look up later.
 - [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Admins can follow topics or public accounts on X and Bluesky. In Rizon’s `#robots`, Lolo can follow stylometer’s market reports with one line of ticker names, percentage moves and counts.
 - **Market prices and paper trading.** Builds from the current `main` branch let you ask for a quote, go long or short with a stop loss, or play a one-minute crypto round. Your first game action opens a persistent $10,000 account for that channel. Weekly standings rank gains and all-time standings rank total wealth. [Rules and playable assets](docs/operator-guide.md#paper-trading-and-market-prices)
@@ -109,7 +109,7 @@ The gateway checks the identity of the person who asked. A normal member can use
 | --- | --- | --- |
 | Conversation and reply preferences | `history_search`, `address_reply`, `reply_preferences` | Members can search this channel, ask Lolo to answer the original speaker, and set their own reply preferences. Moderators can manage another member’s preferences. |
 | IRC lookups | `channel_state`, `irc_whois`, `owner_info`, `local_time` | Members can check the channel topic and roster, a member’s public WHOIS, Lolo’s creator and network owner, or the time in a named zone. Network-wide WHOIS starts at admin. |
-| Reminders and notes | `manage_reminders`, `manage_notes` | Members can manage their reminders, personal notes and channel bookmarks. Moderators can also edit shared notes. |
+| Reminders and notes | `manage_reminders`, `manage_notes` | Members can manage their reminders and channel bookmarks, and list or search their own notes across channels on the same network. Moderators can also edit shared notes. |
 | Market lookups and paper trading | `market_data`, `trading_game` | Members can look up public prices and manage their own fictional positions. Each operation has its own permission. |
 | Research and citations | `search_web`, `read_page`, `answer_sources`, `delegate` | Members can search, inspect public web resources, retrieve an earlier answer’s recorded sources and delegate research within their grants. Rendered reads and captures use Browserbase. |
 | YouTube and transcripts | `search_youtube`, `lookup_youtube`, `read_youtube_comments`, `read_transcript` | Members can search the YouTube catalog, inspect details and comment threads, and read timestamped captions. The catalog and comment tools require a YouTube API key. |

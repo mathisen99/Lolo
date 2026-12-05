@@ -185,6 +185,7 @@ preview_unavailable
 provider_auth
 provider_configuration
 provider_limit
+provider_refusal
 provider_unavailable
 published
 python_error

@@ -15,7 +15,6 @@ import (
 	"lolo.local/ai-worker/internal/features/citations"
 	"lolo.local/ai-worker/internal/features/python"
 	"lolo.local/ai-worker/internal/features/suno"
-	"lolo.local/ai-worker/internal/meter"
 	"lolo.local/ai-worker/internal/responsetext"
 	"lolo.local/contracts/ircformat"
 	"lolo.local/contracts/modelpolicy"
@@ -159,13 +158,14 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 			// Keep the transient budget with this provider call only.
 			turn.Input.OfInputItemList = append(slices.Clip(p.Input.OfInputItemList), responses.ResponseInputItemParamOfMessage(guidance, "developer"))
 		}
-		resp, err := meter.Response(ctx, g.client, "openai.chat", turn)
-		reply.Usage.Rounds++
+		resp, err := g.answerResponse(ctx, &reply, turn)
 		if err != nil {
 			reply.Failure = providerFailure(err)
+			if reply.Failure == "provider_refusal" {
+				return reply
+			}
 			break
 		}
-		addUsage(&reply.Usage, *responseUsage(resp))
 		if resp.Status == "incomplete" && resp.IncompleteDetails.Reason == "max_output_tokens" {
 			// Never feed partial function arguments back as a completed call.
 			// The original messages, confirmed tool results and private drafts

@@ -92,6 +92,17 @@ func TestNotesReadsDoNotRequireActionApproval(t *testing.T) {
 	}
 }
 
+func TestNetworkNotesRequireGatewaySupport(t *testing.T) {
+	grants := toolspec.Grants{toolspec.Notes.Name: {"list", "find"}}
+	for _, supported := range []bool{false, true} {
+		tools := advertised(grants, false, v1.Request{NetworkPersonalNotes: supported})
+		fields := tools[0].OfFunction.Parameters["properties"].(map[string]any)
+		if _, ok := fields["channel"]; ok != supported {
+			t.Fatalf("channel filter advertised with gateway support %t: %v", supported, fields)
+		}
+	}
+}
+
 func TestChannelPromptUsesAvailableCapabilities(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		grants := toolspec.Grants{}

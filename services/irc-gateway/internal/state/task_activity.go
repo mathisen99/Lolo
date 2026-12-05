@@ -242,7 +242,7 @@ func (s *Store) TaskLog(ctx context.Context, task TaskRef, channel string, offse
 				e.Tool = diagnosticTool(label)
 			}
 		}
-		if e.Kind == "tool_start" && (e.Tool == toolspec.FeedWatches.Name || e.Tool == toolspec.MarketData.Name || e.Tool == toolspec.TradingGame.Name) {
+		if e.Kind == "tool_start" && (e.Tool == toolspec.Notes.Name || e.Tool == toolspec.FeedWatches.Name || e.Tool == toolspec.MarketData.Name || e.Tool == toolspec.TradingGame.Name) {
 			_, op, _ := strings.Cut(reason, " operation=")
 			spec, _ := toolspec.Find(e.Tool)
 			for _, allowed := range spec.Operations {

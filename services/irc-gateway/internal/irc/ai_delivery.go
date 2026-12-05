@@ -91,7 +91,14 @@ func (s *session) completeAI(e completion) {
 	detail := fmt.Sprintf("input=%d cached=%d cache_write=%d output=%d reasoning=%d model_calls=%d", u.Input, u.Cached, u.CacheWrite, u.Output, u.Reasoning, u.Rounds)
 	if fail != "" {
 		s.activity(q, "failure", failureSummary(fail), state.Event{Level: "WARN", Detail: detail, Outcome: fail})
-		if q.lines = s.formatDelivery(q, "", ""); len(q.lines) > 0 {
+		var explanation string
+		switch fail {
+		case "provider_refusal":
+			explanation = "I can’t help with that request under the AI service’s safety rules."
+		case "provider_configuration":
+			explanation = "The AI service rejected the request, so I couldn’t finish an answer."
+		}
+		if q.lines = s.formatDelivery(q, explanation, ""); len(q.lines) > 0 {
 			return
 		}
 		s.statusNotice(q, fail)

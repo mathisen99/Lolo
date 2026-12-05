@@ -75,6 +75,17 @@ func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger boo
 		line.ReplyTo = parent.MessageID
 		line.AddressedTo = parent.Speaker
 	}
+	if q := s.collectingMention(room, mask, now); canTrigger && q != nil {
+		switch {
+		case mention:
+			q.collectUntil = time.Time{}
+		case q.acceptsFollowup(line, e.Tags["+reply"]):
+			if _, duplicate := s.g.DB.Parent(key, e.Tags["msgid"]); duplicate {
+				return
+			}
+			s.appendFollowup(q, line, e.Tags["msgid"], explicit, now)
+		}
+	}
 	var recap string
 	if canTrigger && !mention && key == "#robots" && s.fold(nick) == "stylometer" {
 		recap = s.marketLine(key, line.Person, text, e, stamp, now)
@@ -90,6 +101,7 @@ func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger boo
 			return
 		}
 		s.activity(q, "question", "Asked Lolo", state.Event{Direction: "in", Body: text, Outcome: "received"})
+		q.collectUntil = now.Add(s.g.Config.MentionWait)
 		if !s.enqueueQuestion(q) {
 			return
 		}
@@ -109,8 +121,9 @@ func (s *session) enqueueQuestion(q *question) bool {
 		// whether this request has to wait.
 		s.startQuestions()
 	}
-	waiting := len(s.ai.active) >= maxActiveQuestions
-	if waiting && len(s.ai.queue) >= 12 {
+	outstanding := len(s.ai.active) + len(s.ai.queue)
+	waiting := outstanding >= maxActiveQuestions
+	if outstanding >= maxActiveQuestions+12 {
 		if q.page == nil {
 			s.indexDeclinedMention(q)
 		}
@@ -147,7 +160,7 @@ func (s *session) enqueueQuestion(q *question) bool {
 	q.request.Deadline = deadline.UnixMilli()
 	q.request.Tools = s.g.toolRequests != nil
 	if waiting {
-		s.activity(q, "queued", "Waiting for an active question to finish", state.Event{Detail: fmt.Sprintf("%d other questions waiting", len(s.ai.queue)), Outcome: "queued"})
+		s.activity(q, "queued", "Waiting for a worker slot", state.Event{Detail: fmt.Sprintf("%d other questions waiting", outstanding-maxActiveQuestions), Outcome: "queued"})
 	}
 	q.membersAtAsk = maps.Clone(s.members[q.key])
 	s.ai.queue = append(s.ai.queue, q)
@@ -161,7 +174,10 @@ func (s *session) indexDeclinedMention(q *question) {
 }
 
 func mentionGrants(text string, grants toolspec.Grants) toolspec.Grants {
-	if control.WithheldJoinParameters(text) {
+	for line := range strings.SplitSeq(text, "\n") {
+		if !control.WithheldJoinParameters(line) {
+			continue
+		}
 		// Redacted qualifiers cannot authorize a change. Retain the tools
 		// that can answer about the visible portion of the conversation.
 		grants = toolspec.ReviewGrants(grants)
@@ -170,6 +186,7 @@ func mentionGrants(text string, grants toolspec.Grants) toolspec.Grants {
 				delete(grants, name)
 			}
 		}
+		break
 	}
 	return grants
 }

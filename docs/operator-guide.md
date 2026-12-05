@@ -100,6 +100,8 @@ The optional systemd [user service](../deploy/systemd/lolo-worker.service) reads
 
 Mention Lolo’s current nick in a joined channel. Reply tags identify the parent message when the reply also mentions Lolo. AI conversation starts with a channel mention. The optional private owner-verification message is described under Rizon setup. [IRCv3 replies](https://ircv3.net/specs/client-tags/reply)
 
+After you tag Lolo, you can paste output or send a quick correction in the same channel without tagging it again. Lolo groups your lines in order and starts answering after 1.5 seconds of quiet from you. A continuous paste gets up to five seconds from the first tag. Tag Lolo again to start a separate question. If the combined text exceeds 8 KiB when encoded for the worker, the request ends with `question_too_long` in its activity log.
+
 Lolo treats the current mention as the question to answer. Earlier messages help when someone refers back to a speaker, link or topic. A new question can start its own discussion in the same room.
 
 The gateway keeps 100 recent messages per channel in memory for 30 minutes and saves eligible public conversation in a separate SQLite table for 90 days. Speaker identities are tied to the channel and verified nick, ident and host. This includes public messages from ignored senders. Their mentions cannot start a request. Private messages, commands, replay and detected credentials are excluded. For discussion of a JOIN with possible channel-key parameters, Lolo can answer from the visible part of the message. Ambiguous parameters are withheld, and that mention can only use read-only tools.
@@ -115,6 +117,8 @@ After 45 seconds, Lolo can send one progress update describing what it is doing.
 Progress has its own activity and token usage entries in the dashboard.
 
 The final answer uses up to three IRC messages. The worker checks the draft against the same IRC formatter used for delivery. If it exceeds the format, the model can publish a 24-hour Botbin paste or write a shorter answer. A single code block becomes a source file with its language extension and MIME type. An unrecognized or missing language label produces a plain text file. Explanations with code and answers with several examples retain their Markdown layout. A useful code sample, dataset or reference can accompany a self-contained answer as a companion paste. Its access rule inherits the overflow rule until the owner sets an override. If Botbin fails, the gateway sends the short version. [Botbin upload guide](https://botbin.net/commands)
+
+If the AI provider declines a request after Lolo has decided to answer, Lolo reports the refusal in IRC. Its activity log records the outcome as `provider_refusal`.
 
 ### Interactive pages and revisions
 
@@ -197,7 +201,7 @@ The gateway stores reminders across restarts and delivers them publicly in the o
 
 ### Notes and bookmarks
 
-Ask Lolo to save a personal note or bookmark, find it later, update it or forget it. Personal notes belong to the verified speaker in the original channel and network. Explicitly shared channel notes can be read by the room and edited or removed by the author or a moderator. IRC replies are public in that room.
+Ask “Lolo, list all my notes” in any channel Lolo has joined. Lolo lists personal notes and bookmarks saved under your verified IRC identity across channels on the same network. You can also search by text or ask for your notes from a particular channel. The reply is public in the channel where you ask. To update or forget a note, ask in the channel where you saved it. Shared notes can be read in their own channel and edited or removed there by the author or a moderator.
 
 ## Owner host commands
 

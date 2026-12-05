@@ -25,6 +25,8 @@ type question struct {
 	key, mask, nick   string
 	room              *channelInfo
 	started           time.Time
+	collectUntil      time.Time
+	followupIDs       map[string]bool
 	ctx               context.Context
 	stop              context.CancelFunc
 	lines             []string
@@ -130,7 +132,7 @@ func (s *session) startQuestions() {
 			s.activity(q, "expired", "The question expired in the queue", state.Event{Level: "WARN", Outcome: "expired"})
 			continue
 		}
-		if len(a.active) >= maxActiveQuestions {
+		if len(a.active) >= maxActiveQuestions || time.Now().Before(q.collectUntil) {
 			kept = append(kept, q)
 			continue
 		}
