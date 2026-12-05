@@ -39,7 +39,7 @@ func verifiedLinks(text, receipt string, images ...string) string {
 				return link
 			}
 		}
-		return "[unverified paste link]"
+		return "[Lolo could not confirm this Botbin URL]"
 	})
 }
 func (s *session) limit(q *question) int {

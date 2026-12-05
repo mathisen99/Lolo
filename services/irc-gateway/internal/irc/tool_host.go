@@ -3,6 +3,7 @@ package irc
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ type hostCompletion struct {
 	job    toolJob
 	result hostops.Output
 	status string
+	links  []string
 }
 
 func (s *session) hostScopeResult(j toolJob) {
@@ -99,8 +101,11 @@ func (s *session) hostTool(j toolJob, a map[string]string) {
 			<-slots
 		case <-ctx.Done():
 		}
+		cleanHostOutput(s.g.Trace, &output)
+		done := hostCompletion{job: j, result: output, status: status}
+		done.links = hostPasteLinks(ctx, pasteInfoClient, action, status, output)
 		select {
-		case s.hostFinished <- hostCompletion{j, output, status}:
+		case s.hostFinished <- done:
 		case <-sessionCtx.Done():
 		}
 	}()
@@ -136,10 +141,16 @@ func cleanHostOutput(trace *control.Trace, out *hostops.Output) {
 
 func (s *session) finishHost(c hostCompletion) {
 	c.job.finishExecution()
-	cleanHostOutput(s.g.Trace, &c.result)
 	r := v1.ToolResult{Status: c.status, Count: 1, Data: c.result}
 	if c.job.q.ctx.Err() != nil || c.job.ctx.Err() != nil || !s.current(c.job.q) {
 		r = v1.ToolResult{Status: "request_unavailable"}
+	} else {
+		r.ResourceURLs = c.links
+		for _, link := range c.links {
+			if !slices.Contains(c.job.q.knownLinks, link) {
+				c.job.q.knownLinks = append(c.job.q.knownLinks, link)
+			}
+		}
 	}
 	s.activity(c.job.q, "tool_result", "Owner Bash finished", state.Event{Tool: toolspec.HostBash.Name, Detail: fmt.Sprintf("exit=%d truncated=%t", c.result.Exit, c.result.Truncated), DurationMS: time.Since(c.job.start).Milliseconds(), Outcome: r.Status})
 	c.job.reply <- r
