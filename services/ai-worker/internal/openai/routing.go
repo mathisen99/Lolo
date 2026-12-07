@@ -38,7 +38,9 @@ func (g *Generator) routed(ctx context.Context, q v1.Request) v1.Reply {
 	var lookup *modelrouting.Recall
 	var recallCalls int
 	if q.ChannelContext && q.ToolAccess != nil && q.ToolAccess.Has(toolspec.History.Name, "") {
-		lookup = &modelrouting.Recall{Tool: advertised(toolspec.Grants{toolspec.History.Name: (*q.ToolAccess)[toolspec.History.Name]}, false, q)[0]}
+		routingRequest := q
+		routingRequest.OwnerUserTargets = false
+		lookup = &modelrouting.Recall{Tool: advertised(toolspec.Grants{toolspec.History.Name: (*q.ToolAccess)[toolspec.History.Name]}, false, routingRequest)[0]}
 		lookup.Search = func(ctx context.Context, id string, args json.RawMessage) v1.ToolResult {
 			var r v1.ToolResult
 			c := v1.ToolCall{RequestID: q.ID, Phase: "route_recall", Agent: "main", Name: toolspec.History.Name, CallID: id, Round: 1, Arguments: args}

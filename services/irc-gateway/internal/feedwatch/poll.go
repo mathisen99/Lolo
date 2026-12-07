@@ -89,7 +89,7 @@ func (p *Poller) pollSource(ctx context.Context, s state.FeedSource, now time.Ti
 		if w.Paused || w.Cutoff > s.Limit {
 			continue
 		}
-		role, err := p.DB.Role(w.Owner)
+		role, err := p.DB.ChannelRole(w.Owner, w.Room)
 		if err != nil {
 			return err
 		}

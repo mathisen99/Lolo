@@ -26,6 +26,10 @@ func (s *session) executeGateway(j toolJob) {
 		s.toolDone(j, v1.ToolResult{Status: "invalid_arguments"})
 		return
 	}
+	if result := s.selectUserTarget(&j, a); result.Status != "" {
+		s.toolDone(j, result)
+		return
+	}
 	if c.Name == toolspec.History.Name {
 		_, paged := a["view"]
 		if !paged {
@@ -45,6 +49,11 @@ func (s *session) executeGateway(j toolJob) {
 		spec = toolspec.BasicTradingGame
 	}
 	fields := spec.Fields
+	if c.Name == toolspec.RoleChange.Name && q.request.ChannelAdminScopes {
+		if _, supplied := a["scope"]; supplied {
+			fields = toolspec.ScopedRoleChange.Fields
+		}
+	}
 	if c.Name == toolspec.Notes.Name && q.request.NetworkPersonalNotes {
 		if _, ok := a["channel"]; ok {
 			fields = toolspec.NetworkNotes.Fields
@@ -123,13 +132,32 @@ func (s *session) executeGateway(j toolJob) {
 		s.toolDone(j, v1.ToolResult{Status: "duplicate_or_limit"})
 		return
 	}
-	q.uses = append(q.uses, toolUse{c.Name, op})
+	use := toolUse{name: c.Name, op: op, networkScope: c.Name == toolspec.Notes.Name && a["scope"] != "channel"}
+	if use.networkScope {
+		networkRole, err := s.g.DB.Role(q.mask)
+		policy, pe := s.g.DB.ToolPolicy()
+		if err != nil || pe != nil || !policy.Allows(networkRole, c.Name, op) {
+			s.toolDone(j, v1.ToolResult{Status: "not_permitted"})
+			return
+		}
+	}
+	q.uses = append(q.uses, use)
 	if logAction == "" {
 		logAction = op
 	}
 	q.stopProgressForTool("")
 	q.executions[c.CallID] = execution{name: c.Name, operation: logAction, start: j.start, gatewayReply: j.reply, subject: s.progressSubject(q, c.ProgressSubject)}
-	s.activity(q, "tool_start", "Running "+c.Name, state.Event{Tool: c.Name, Detail: fmt.Sprintf("round=%d call=%s operation=%s", c.Round, c.CallID, logAction), Outcome: "authorized"})
+	detail := fmt.Sprintf("round=%d call=%s operation=%s", c.Round, c.CallID, logAction)
+	if c.Name == toolspec.RoleChange.Name {
+		switch scope := roleScope(a); scope {
+		case "channel", "network", "only_channel":
+			detail += " role_scope=" + scope
+		}
+	}
+	if j.target.mask != "" {
+		detail += " owner_target=true"
+	}
+	s.activity(q, "tool_start", "Running "+c.Name, state.Event{Tool: c.Name, Detail: detail, Outcome: "authorized"})
 	switch c.Name {
 	case toolspec.MarketData.Name:
 		s.marketLookup(j, a)

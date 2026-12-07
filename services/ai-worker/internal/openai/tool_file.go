@@ -15,6 +15,11 @@ import (
 
 type filesKey struct{}
 
+func requestFiles(ctx context.Context) *artifacts.Set {
+	files, _ := ctx.Value(filesKey{}).(*artifacts.Set)
+	return files
+}
+
 func (g *Generator) workFile(ctx context.Context, q v1.Request, a map[string]*string, auth func(string, string) error) (outcome, error) {
 	op, src, name, code := *a["action"], *a["source"], *a["name"], *a["code"]
 	s, _ := ctx.Value(filesKey{}).(*artifacts.Set)
@@ -88,7 +93,7 @@ func (g *Generator) workFile(ctx context.Context, q v1.Request, a map[string]*st
 		if e != nil || !v1.ViewerURL(link) {
 			return outcome{}, errors.New("file_publish_unconfirmed")
 		}
-		return outcome{result: v1.ToolResult{Status: "ok", Count: 1, Data: link}, detail: link}, nil
+		return outcome{fileHandle: src, result: v1.ToolResult{Status: "ok", Count: 1, Data: link}, detail: link}, nil
 	default:
 		return outcome{}, bad
 	}

@@ -3,12 +3,19 @@ package irc
 import (
 	"context"
 	"fmt"
+	"lolo.local/contracts/toolspec"
 	v1 "lolo.local/contracts/v1"
 	"lolo.local/irc-gateway/internal/state"
 	"time"
 )
 
 type question struct {
+	tradeAccount       string
+	tradeIdentityKnown bool
+
+	usedNetworkAdmin  bool
+	usedOwnerTarget   bool
+	newTraderNicks    []string
 	newTrader         bool
 	tradeRiskNotices  []string
 	marketCredits     []string
@@ -94,8 +101,8 @@ func (s *session) current(q *question) bool {
 	if s.info[q.key] != q.room || s.members[q.key][s.fold(q.nick)] != q.mask {
 		return false
 	}
-	role, err := s.g.DB.Role(q.mask)
-	if err != nil || role == "ignored" {
+	role, err := s.g.DB.ChannelRole(q.mask, q.key)
+	if err != nil || role == "ignored" || q.usedOwnerTarget && role != "owner" || q.usedNetworkAdmin && role != "owner" && role != "admin" {
 		return false
 	}
 	for _, nick := range q.whoisTargets {
@@ -114,7 +121,11 @@ func (s *session) current(q *question) bool {
 		return false
 	}
 	for _, u := range q.uses {
-		if !policy.Allows(role, u.name, u.op) && !(q.page != nil && u.name == pageAction(*q.page) && s.approvedPageAllowed(q, policy)) {
+		effective := role
+		if u.networkScope && effective == toolspec.ChannelAdmin {
+			effective = "normal"
+		}
+		if !policy.Allows(effective, u.name, u.op) && !(q.page != nil && u.name == pageAction(*q.page) && s.approvedPageAllowed(q, policy)) {
 			return false
 		}
 	}

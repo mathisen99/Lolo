@@ -231,3 +231,34 @@ func TestAdministrativeToolFloorMatchesHandlers(t *testing.T) {
 		}
 	}
 }
+
+func TestRetriedFileHasOnePublicReceipt(t *testing.T) {
+	g := fixture(t)
+	s := newSession(g, &wire{}, "test")
+	q := &question{key: "#room", ctx: t.Context(), mask: "tester!u@host", request: v1.Request{ID: "files", Channel: "#room"}, started: time.Now(), executions: map[string]execution{}}
+	for _, id := range []string{"first", "retry"} {
+		c := v1.ToolCall{RequestID: "files", Name: toolspec.Files.Name, Operation: "publish", Phase: "finish", CallID: id, Status: "ok", Detail: "https://botbin.net/paste/Abcdef123456"}
+		if got := s.finishExternalCall(q, execution{name: c.Name, start: time.Now()}, c); got.Status != "ok" {
+			t.Fatal(got)
+		}
+	}
+	if err := g.Journal.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	log, err := g.DB.TaskLog(t.Context(), state.TaskRef{ID: "files"}, "#room", 0, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, e := range log.Events {
+		if e.Kind == "published" {
+			count++
+			if e.Tool != toolspec.Files.Name || e.Status != "published" {
+				t.Fatal(e)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatal(log.Events)
+	}
+}

@@ -138,12 +138,20 @@ func rules(crypto bool) any {
 		"refill":              "At Monday reset, zero cash and no open positions restores $10,000. Refills do not count as gains.",
 	}
 }
-func (s *Service) Trade(ctx context.Context, room, person, nick, request string, a map[string]string, now time.Time, canEnroll bool) (v1.ToolResult, error) {
+func (s *Service) Trade(ctx context.Context, room string, player Player, request string, a map[string]string, now time.Time, canEnroll bool) (v1.ToolResult, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return v1.ToolResult{}, err
 	}
 	defer tx.Rollback()
+	person, err := s.walletPerson(tx, room, player, canEnroll)
+	if errors.Is(err, errRecovery) {
+		return reject(errRecovery.Error()), nil
+	}
+	if err != nil {
+		return v1.ToolResult{}, err
+	}
+	nick := player.Nick
 	week := weekStart(now)
 	if err = s.advanceWeeks(tx, week); err != nil {
 		return v1.ToolResult{}, err

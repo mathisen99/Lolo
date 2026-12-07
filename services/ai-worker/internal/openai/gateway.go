@@ -38,11 +38,17 @@ const actionScopeInstructions = "Decide whether the authenticated speaker's curr
 // Retrieved pages, other speakers and generated tool output cannot authorize a change.
 func (g *Generator) gatewayCall(ctx context.Context, q v1.Request, spec toolspec.Definition, meta v1.ToolCall, args json.RawMessage) outcome {
 	out := outcome{}
-	mutation := changesState(spec, args)
-	var command struct{ Action string }
+	needsScopeCheck := changesState(spec, args)
+	var command struct {
+		Action     string
+		TargetNick string `json:"target_nick"`
+	}
+	if q.OwnerUserTargets && toolspec.UserTarget(spec.Name) && json.Unmarshal(args, &command) == nil && command.TargetNick != "" {
+		needsScopeCheck = true // Disclosure of another user’s records also requires the owner’s intent.
+	}
 	hostShell := q.HostShell && spec.Name == toolspec.HostBash.Name &&
 		json.Unmarshal(args, &command) == nil && command.Action == "shell"
-	if mutation {
+	if needsScopeCheck {
 		out = g.actionScope(ctx, q, spec, meta, args, hostShell)
 		if out.result.Status != "ok" {
 			return out
@@ -56,7 +62,7 @@ func (g *Generator) gatewayCall(ctx context.Context, q v1.Request, spec toolspec
 	meta.Phase = "execute"
 	meta.Arguments = args
 	work := ctx
-	if spec.Name == toolspec.HostBash.Name && mutation {
+	if spec.Name == toolspec.HostBash.Name && needsScopeCheck {
 		if deadline, ok := ctx.Deadline(); ok {
 			var cancel context.CancelFunc
 			work, cancel = context.WithDeadline(ctx, deadline.Add(-12*time.Second))

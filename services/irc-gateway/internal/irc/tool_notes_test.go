@@ -53,7 +53,7 @@ func TestPersonalNotePagesAcrossChannels(t *testing.T) {
 		if i == 51 {
 			ch = room
 		}
-		if _, err := g.DB.ChangeNote(t.Context(), ch, mask, "personal", "save", fmt.Sprintf("chapter %d", i), "seed", 0); err != nil {
+		if _, err := g.DB.ChangeNote(t.Context(), ch, mask, "personal", "save", fmt.Sprintf("chapter %d", i), "seed", 0, false); err != nil {
 			t.Fatal(err)
 		}
 	}

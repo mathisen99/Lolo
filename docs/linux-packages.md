@@ -1,12 +1,12 @@
 # Install Lolo on Linux
 
-Download the package for your machine from the [Lolo 8.0.0 release](https://github.com/mathisen99/Lolo/releases/tag/v8.0.0). Run the install command from the directory where you saved it. The package includes the IRC gateway, AI worker, local dashboard and Suno login helper. You don’t need Go.
+Download the package for your machine from the [Lolo 8.1.0 release](https://github.com/mathisen99/Lolo/releases/tag/v8.1.0). Run the install command from the directory where you saved it. The package includes the IRC gateway, AI worker, local dashboard and Suno login helper. You don’t need Go.
 
 | System | Install |
 | --- | --- |
-| Arch Linux, x86-64 | `sudo pacman -U ./lolo-8.0.0-1-x86_64.pkg.tar.zst` |
-| Debian or Ubuntu, Intel/AMD 64-bit | `sudo apt install ./lolo_8.0.0-1_amd64.deb` |
-| Debian or Ubuntu, ARM 64-bit | `sudo apt install ./lolo_8.0.0-1_arm64.deb` |
+| Arch Linux, x86-64 | `sudo pacman -U ./lolo-8.1.0-1-x86_64.pkg.tar.zst` |
+| Debian or Ubuntu, Intel/AMD 64-bit | `sudo apt install ./lolo_8.1.0-1_amd64.deb` |
+| Debian or Ubuntu, ARM 64-bit | `sudo apt install ./lolo_8.1.0-1_arm64.deb` |
 
 On Debian or Ubuntu, `dpkg --print-architecture` tells you which file to pick. To check a download, save `SHA256SUMS` from the same release alongside the package and run `sha256sum --ignore-missing -c SHA256SUMS`. Your package should say `OK`.
 
@@ -36,13 +36,13 @@ journalctl --user -u lolo-gateway -u lolo-worker -n 30
 
 When the bot joins your channel, try `Lolo, who is here?` using the nick that joined. To keep it running after logout on a server, an administrator can enable lingering for that Unix account with `sudo loginctl enable-linger "$USER"`.
 
-For the dashboard, run `systemctl --user enable --now lolo-dashboard.service` and open [the local dashboard](http://127.0.0.1:8787) on the same machine. On a remote host you can forward that loopback port over SSH. By default Lolo keeps its database and owner claim in `~/.local/state/lolo/`. To use a custom state directory, set the same `LOLO_STATE_DIR` in `gateway.env` and the optional `~/.config/lolo/dashboard.env`. [Claim the owner](https://github.com/mathisen99/Lolo/blob/v8.0.0/docs/operator-guide.md#claim-the-owner-and-manage-users)
+For the dashboard, run `systemctl --user enable --now lolo-dashboard.service` and open [the local dashboard](http://127.0.0.1:8787) on the same machine. On a remote host you can forward that loopback port over SSH. By default Lolo keeps its database and owner claim in `~/.local/state/lolo/`. To use a custom state directory, set the same `LOLO_STATE_DIR` in `gateway.env` and the optional `~/.config/lolo/dashboard.env`. [Claim the owner](https://github.com/mathisen99/Lolo/blob/v8.1.0/docs/operator-guide.md#claim-the-owner-and-manage-users)
 
 Without a systemd user manager, export the worker settings in one terminal and run `lolo-worker`. In another terminal, export the gateway settings and run `lolo-gateway`. Run `lolo-dashboard` in a third terminal if you want it. The optional Python sandbox requires systemd, cgroup v2 and bubblewrap.
 
 ## Optional tools
 
-- **Python.** Install bubblewrap and your distro’s Python 3 venv support (`python3-venv` on Debian/Ubuntu). As the bot user, run `python3 -m venv --without-pip ~/.local/share/lolo/venv` to enable standard-library calculations. The packaged worker looks there by default. For the scientific libraries, use a compatible system Python and the lock file at `/usr/share/lolo/python/requirements.txt`. [Python setup and limits](https://github.com/mathisen99/Lolo/blob/v8.0.0/docs/operator-guide.md#images-documents-and-python)
+- **Python.** Install bubblewrap and your distro’s Python 3 venv support (`python3-venv` on Debian/Ubuntu). As the bot user, run `python3 -m venv --without-pip ~/.local/share/lolo/venv` to enable standard-library calculations. The packaged worker looks there by default. For the scientific libraries, use a compatible system Python and the lock file at `/usr/share/lolo/python/requirements.txt`. [Python setup and limits](https://github.com/mathisen99/Lolo/blob/v8.1.0/docs/operator-guide.md#images-documents-and-python)
 - **Music.** Run `lolo-suno` as the bot user to connect a Suno account. The login completes through a browser on the worker machine. For MP3 uploads, also put the `suno-downloader` and `botbin` executables on the worker service’s `PATH`.
 
 ## Upgrade or remove Lolo

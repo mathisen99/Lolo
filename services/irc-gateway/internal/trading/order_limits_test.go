@@ -35,7 +35,7 @@ func TestPlacementCapsAndRiskReceipts(t *testing.T) {
 		t.Fatal(p)
 	}
 	f.success("other-player", "B", "bet", quick...)
-	r, err := f.Trade(t.Context(), "#elsewhere", "A", "A", "other-room", map[string]string{"action": "open", "asset": "NOKIA", "stake": "100", "side": "long"}, f.nowAt, true)
+	r, err := f.Trade(t.Context(), "#elsewhere", Player{Mask: "A", Nick: "A"}, "other-room", map[string]string{"action": "open", "asset": "NOKIA", "stake": "100", "side": "long"}, f.nowAt, true)
 	if err != nil || r.Status != "ok" || r.Data.(map[string]any)["risk_notice"] != nil {
 		t.Fatal(r, err)
 	}
@@ -63,7 +63,7 @@ func TestConcurrentPlacementBurst(t *testing.T) {
 	results := make(chan string, 12)
 	for i := range cap(results) {
 		go func() {
-			r, err := f.Trade(t.Context(), "#room", "A", "A", fmt.Sprint(i), map[string]string{"action": "bet", "asset": "BTC", "side": "up", "stake": "1"}, monday, true)
+			r, err := f.Trade(t.Context(), "#room", Player{Mask: "A", Nick: "A"}, fmt.Sprint(i), map[string]string{"action": "bet", "asset": "BTC", "side": "up", "stake": "1"}, monday, true)
 			if err != nil {
 				t.Error(err)
 			}

@@ -1,10 +1,10 @@
-# Lolo 8.0
+# Lolo 8.1
 
 ![A green-screen terminal overlooking the water and a glowing radio tower in Åland.](docs/lolo-banner.webp)
 
 Lolo is an AI bot for IRC that you can run yourself. If someone posted a link yesterday and you can’t remember who, ask Lolo. It can find the link in your channel’s history, read the page and answer questions about it. You can keep asking follow-up questions. If Lolo skips a public mention during a flood or rapid reply loop, you can ask why. [Automatic reply protection](docs/operator-guide.md#automatic-reply-protection)
 
-**Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.0.0 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
+**Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.1.0 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
 
 I also built a private publishing API on Botbin for interactive pages and revisions, playable Scrimshaw scores and browser games. If you want any of those, ask me for a publisher key for your Botbin account and tell me which features you want. Use it as `BOTBIN_PAGE_KEY` alongside the upload token from that same account. You can leave it blank for chat and ordinary uploads. [Botbin’s Lolo setup](https://botbin.net/how-to-use#lolo-publishing)
 
@@ -23,10 +23,10 @@ What you can ask for depends on which services are connected and what your IRC r
 
 ### Around the channel
 
-- [**Chat**](docs/operator-guide.md#conversation-and-memory). Ask what you missed, count mentions of a topic or have Lolo answer someone else’s question. After you tag Lolo, it waits 1.5 seconds for a correction or pasted lines from you in the same channel. It remembers your reply preferences. It can check the roster, topic, WHOIS, bot owner or time in another city. On `main`, admins can set standing rules for Lolo’s replies in each channel. [Channel rules](docs/operator-guide.md#channel-rules)
+- [**Chat**](docs/operator-guide.md#conversation-and-memory). Ask what you missed, count mentions of a topic or have Lolo answer someone else’s question. After you tag Lolo, it waits 1.5 seconds for a correction or pasted lines from you in the same channel. It remembers your reply preferences. It can check the roster, topic, WHOIS, bot owner or time in another city. The owner can grant admin rights for a single channel, where that admin can set standing reply rules. [Channel rules](docs/operator-guide.md#channel-rules)
 - [**Reminders and notes**](docs/operator-guide.md#reminders). Remind yourself or a friend at a set time, on a schedule or on their next join. Move or cancel a reminder, keep personal notes or share bookmarks the channel can look up later.
 - [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Admins can follow topics or public accounts on X and Bluesky. In Rizon’s `#robots`, Lolo can follow stylometer’s market reports with one line of ticker names, percentage moves and counts.
-- **Market prices and paper trading.** Builds from the current `main` branch let you ask for a quote, go long or short with a stop loss, or play a one-minute crypto round. Your first game action opens a persistent $10,000 account for that channel. Weekly standings rank gains and all-time standings rank total wealth. [Rules and playable assets](docs/operator-guide.md#paper-trading-and-market-prices)
+- **Market prices and paper trading.** Ask for a quote, go long or short with a stop loss, or play a one-minute crypto round. Your first game action opens a persistent $10,000 account for that channel. Weekly standings rank gains and all-time standings rank total wealth. [Rules and playable assets](docs/operator-guide.md#paper-trading-and-market-prices)
 
 ### Looking things up
 
@@ -42,13 +42,13 @@ What you can ask for depends on which services are connected and what your IRC r
 
 ### Running a channel
 
-Admins manage channels and ignored users, review page requests, close feedback reports and clear spam or reply-loop pauses. The owner chooses admins, sets tool permissions and controls access to models. [Tool permissions](docs/operator-guide.md#tool-permissions-by-feature)
+Channel admins manage reply rules, shared notes, pages and feed watches in their rooms. Network admins can also manage channel membership and ignored users, close reports and clear reply-loop pauses. The owner can grant either role, set tool permissions and act for a named user on notes, reminders, preferences and paper trades. [Tool permissions](docs/operator-guide.md#tool-permissions-by-feature)
 
 After a disconnect, Lolo reconnects, reclaims its nick and rejoins its channels. It supports TLS, SASL and ZNC. Check uptime, lag and delivery in IRC, or follow requests, costs and game builds in the dashboard. For a longer request, Lolo can post a progress update after 45 seconds. The verified owner can run diagnostics, ping hosts and run Bash or installed jobs as the gateway’s Unix user. Lolo verifies Botbin links returned by shell uploads before sharing them. [Owner commands](docs/operator-guide.md#owner-host-commands)
 
 ## Run your own
 
-Prebuilt packages are available for **Arch Linux, Debian and Ubuntu**. [Download Lolo 8.0.0](https://github.com/mathisen99/Lolo/releases/tag/v8.0.0) · [Install and run it](docs/linux-packages.md) · [Other optional integrations](docs/operator-guide.md#keys-and-logins-for-optional-features)
+Prebuilt packages are available for **Arch Linux, Debian and Ubuntu**. [Download Lolo 8.1.0](https://github.com/mathisen99/Lolo/releases/tag/v8.1.0) · [Install and run it](docs/linux-packages.md) · [Other optional integrations](docs/operator-guide.md#keys-and-logins-for-optional-features)
 
 To build from source on Linux, use Go 1.27.4 or newer. On first startup, provide a channel you operate in `IRC_INITIAL_CHANNEL` or restrict the gateway to one room with `IRC_ONLY_CHANNEL`. The worker requires `OPENAI_API_KEY` and `BOTBIN_TOKEN`. [Source quick start](docs/operator-guide.md#quick-start)
 
@@ -103,11 +103,11 @@ The instance templates run one gateway and one worker per named network. The das
 
 ## Features and default permissions
 
-The gateway checks the identity of the person who asked. A normal member can use tools marked for members below. Admins can use member and moderation tools. The verified owner can also use the owner tools. Ignored identities cannot start requests. An owner may change the network’s minimum role for individual tools and operations within the limits of each rule.
+The gateway checks the identity of the person who asked. A normal member can use tools marked for members below. Channel admins can moderate their assigned rooms. Network admins can also use network-wide moderation tools. The verified owner can also use the owner tools. Ignored identities cannot start requests. An owner may change the network’s minimum role for individual tools and operations within the limits of each rule.
 
 | Feature | Tools | Default access and scope |
 | --- | --- | --- |
-| Conversation and reply preferences | `history_search`, `address_reply`, `reply_preferences` | Members can search this channel, ask Lolo to answer the original speaker, and set their own reply preferences. Moderators can manage another member’s preferences. |
+| Conversation and reply preferences | `history_search`, `address_reply`, `reply_preferences` | Members can search this channel, ask Lolo to answer the original speaker, and set their own reply preferences. Network admins and the owner can manage another member’s preferences. |
 | Channel rules | `channel_rules` | Members can list the current room’s rules. Admins and the verified bot owner can set, replace or remove them. Saved rules apply to everyone who asks except the verified bot owner. |
 | IRC lookups | `channel_state`, `irc_whois`, `owner_info`, `local_time` | Members can check the channel topic and roster, a member’s public WHOIS, Lolo’s creator and network owner, or the time in a named zone. Network-wide WHOIS starts at admin. |
 | Reminders and notes | `manage_reminders`, `manage_notes` | Members can manage their reminders and channel bookmarks, and list or search their own notes across channels on the same network. Moderators can also edit shared notes. |

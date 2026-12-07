@@ -145,10 +145,10 @@ type AgentReport struct {
 	Calls, Output, NanoUSD, Unresolved             int64
 }
 
-func (s *Store) AgentReport(channel, request, which string) (string, []AgentReport, error) {
+func (s *Store) AgentReport(channel, request, which, mask string) (string, []AgentReport, error) {
 	id := request
 	if which == "previous" || which == "latest_channel" {
-		err := s.QueryRow(`SELECT r.id FROM billing_requests r JOIN agent_runs a ON a.request=r.id AND a.id='main' WHERE r.network=? AND r.channel=? COLLATE NOCASE AND r.id<>? AND (?='latest_channel' OR r.person=(SELECT person FROM billing_requests WHERE id=?)) AND EXISTS(SELECT 1 FROM delivered_answers d WHERE d.request=r.id) ORDER BY r.at DESC LIMIT 1`, s.Network, channel, request, which, request).Scan(&id)
+		err := s.QueryRow(`SELECT r.id FROM billing_requests r JOIN agent_runs a ON a.request=r.id AND a.id='main' WHERE r.network=? AND r.channel=? COLLATE NOCASE AND r.id<>? AND (?='latest_channel' OR r.person=?) AND EXISTS(SELECT 1 FROM delivered_answers d WHERE d.request=r.id) ORDER BY r.at DESC LIMIT 1`, s.Network, channel, request, which, s.MemoryPerson("billing", mask)).Scan(&id)
 		if err != nil {
 			return "", nil, err
 		}

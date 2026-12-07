@@ -19,11 +19,11 @@ func (s *Store) SetChannelRule(ctx context.Context, actor, room, key, rule strin
 		return err
 	}
 	defer tx.Rollback()
-	r, err := role(tx, s.Network, actor)
+	r, err := channelRole(tx, s.Network, actor, room)
 	if err != nil {
 		return err
 	}
-	if room == "" || (r != "admin" && r != "owner") {
+	if room == "" || !isRoomModerator(r) {
 		return ErrDenied
 	}
 	if rule == "" {

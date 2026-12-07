@@ -3,17 +3,21 @@ package irc
 import (
 	"github.com/lrstanley/girc"
 	v1 "lolo.local/contracts/v1"
+	"lolo.local/irc-gateway/internal/addressing"
 	"strings"
 	"time"
 )
 
 type whoisPending struct {
-	job       toolJob
-	nick      string
-	fields    map[string]any
-	until     time.Time
-	seen      bool
-	abandoned bool
+	tradeArgs      map[string]string
+	mask, account  string
+	identifiedNick bool
+	job            toolJob
+	nick           string
+	fields         map[string]any
+	until          time.Time
+	seen           bool
+	abandoned      bool
 }
 
 func (s *session) whoisAllowed(q *question, nick string) bool {
@@ -41,8 +45,26 @@ func (s *session) startWhois(j toolJob, nick string) {
 	s.whois[k] = &whoisPending{job: j, nick: nick, fields: map[string]any{"nick": nick}, until: time.Now().Add(6 * time.Second)}
 	s.w.send("WHOIS " + nick)
 }
+
+// A wallet lookup shares the per-nick WHOIS slot with ordinary WHOIS tools.
+func (s *session) tradeWhois(j toolJob, args map[string]string) {
+	nick := j.subject().nick
+	k := s.fold(nick)
+	if s.whois[k] != nil {
+		s.toolDone(j, v1.ToolResult{Status: "lookup_pending"})
+		return
+	}
+	s.whois[k] = &whoisPending{job: j, nick: nick, tradeArgs: args, fields: map[string]any{}, until: time.Now().Add(6 * time.Second)}
+	s.w.send("WHOIS " + nick)
+}
+func (s *session) whoisFailure(p *whoisPending, status string) {
+	if p.tradeArgs != nil {
+		status = "game_identity_unavailable"
+	}
+	s.toolDone(p.job, v1.ToolResult{Status: status})
+}
 func (s *session) whoisNumeric(e *girc.Event) {
-	if len(e.Params) < 2 {
+	if len(e.Params) < 2 || e.Source == nil || !e.Source.IsServer() || s.fold(e.Params[0]) != s.fold(s.nick) {
 		return
 	}
 	key := s.fold(e.Params[1])
@@ -59,12 +81,17 @@ func (s *session) whoisNumeric(e *girc.Event) {
 	switch e.Command {
 	case "311":
 		if len(e.Params) >= 6 {
+			p.mask, _ = addressing.Mask(e.Params[1]+"!"+e.Params[2]+"@"+e.Params[3], s.mapping)
 			p.seen = true
 			p.fields["nick"] = e.Params[1]
 			p.fields["real_name"] = s.g.Trace.ChatText(e.Last())
 		}
+	case "307":
+		// Rizon identifies an authenticated holder of this registered nickname with 307.
+		p.identifiedNick = s.g.DB.Network == "irc.rizon.net"
 	case "330":
 		if len(e.Params) >= 3 {
+			p.account = s.fold(e.Params[2])
 			p.fields["account"] = s.g.Trace.ChatText(e.Params[2])
 		}
 	case "301":
@@ -74,11 +101,23 @@ func (s *session) whoisNumeric(e *girc.Event) {
 	case "313":
 		p.fields["network_operator"] = true
 	case "401":
-		s.toolDone(p.job, v1.ToolResult{Status: "offline"})
+		s.whoisFailure(p, "offline")
 		p.abandoned = true
 		p.until = time.Now().Add(15 * time.Second)
 	case "318":
 		delete(s.whois, key)
+		if p.tradeArgs != nil {
+			live, _ := s.resolve(p.nick)
+			if !p.seen || p.mask != p.job.subject().mask || live != p.mask || p.account == "*" {
+				s.whoisFailure(p, "unavailable")
+				return
+			}
+			if p.account == "" && p.identifiedNick {
+				p.account = key
+			}
+			s.tradeForPlayer(p.job, p.tradeArgs, p.account, false)
+			return
+		}
 		if !s.whoisAllowed(p.job.q, p.nick) {
 			s.toolDone(p.job, v1.ToolResult{Status: "not_permitted"})
 			return
@@ -101,7 +140,7 @@ func (s *session) expireWhois(now time.Time) {
 		if now.Before(p.until) && p.job.ctx.Err() == nil && p.job.q.ctx.Err() == nil {
 			continue
 		}
-		s.toolDone(p.job, v1.ToolResult{Status: "timeout"})
+		s.whoisFailure(p, "timeout")
 		p.abandoned = true
 		p.until = now.Add(15 * time.Second)
 	}

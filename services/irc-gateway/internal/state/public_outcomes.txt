@@ -55,6 +55,7 @@ fragment_missing_or_ambiguous
 game_active_order_limit
 game_asset_unplayable
 game_bankroll_remaining
+game_identity_unavailable
 game_image_count_exceeded
 game_image_fetch_failed
 game_image_source_not_observed
@@ -65,6 +66,7 @@ game_position_unavailable
 game_queue_full
 game_refill_pending
 game_task_not_found
+game_wallet_recovery_needed
 game_week_ending
 gateway_result_unavailable
 gateway_unavailable
@@ -142,6 +144,7 @@ missing_or_oversized_output_file
 missing_page_revision
 model_authorization_changed
 model_not_authorized
+network_admin_active
 network_unavailable
 no_observed_public_urls
 no_page_receipt_in_channel
@@ -224,6 +227,7 @@ requested_transcript_language_unavailable
 requester_or_publish_permission_unavailable
 requires_user_service
 revision_already_committed
+role_scope_required
 rule_not_found
 scrimshaw_delivery_unconfirmed
 scrimshaw_publish_rejected

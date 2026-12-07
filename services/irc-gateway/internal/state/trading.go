@@ -6,6 +6,8 @@ import (
 )
 
 const tradingSchema = `
+CREATE TABLE IF NOT EXISTS paper_recoveries(network TEXT NOT NULL,room TEXT NOT NULL,account TEXT NOT NULL,kept INTEGER NOT NULL,retired INTEGER NOT NULL,PRIMARY KEY(network,room,account,kept,retired));
+CREATE TABLE IF NOT EXISTS paper_identities(network TEXT NOT NULL,room TEXT NOT NULL,person TEXT NOT NULL,account TEXT NOT NULL,live_mask TEXT NOT NULL,PRIMARY KEY(network,room,person),UNIQUE(network,room,account));
 CREATE TABLE IF NOT EXISTS paper_members(network TEXT, room TEXT, person TEXT, nick TEXT NOT NULL, PRIMARY KEY(network,room,person));
 CREATE TABLE IF NOT EXISTS paper_accounts(id INTEGER PRIMARY KEY, network TEXT NOT NULL, room TEXT NOT NULL, person TEXT NOT NULL, nick TEXT NOT NULL, week INTEGER NOT NULL, cash INTEGER NOT NULL CHECK(typeof(cash)='integer' AND cash>=0), practice INTEGER NOT NULL DEFAULT 0, UNIQUE(network,room,person,week));
 CREATE TABLE IF NOT EXISTS paper_orders(id INTEGER PRIMARY KEY, account INTEGER NOT NULL REFERENCES paper_accounts(id), origin TEXT NOT NULL, asset TEXT NOT NULL, active INTEGER NOT NULL, detail TEXT NOT NULL);

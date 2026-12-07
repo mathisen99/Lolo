@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/lrstanley/girc"
 	v1 "lolo.local/contracts/v1"
+	"lolo.local/irc-gateway/internal/addressing"
 	"lolo.local/irc-gateway/internal/state"
 )
 
@@ -20,6 +21,18 @@ func actionError(err error) v1.ToolResult {
 		return v1.ToolResult{Status: "storage_unavailable"}
 	}
 }
+
+// Older workers omit scope. A bare admin grant is safe only in the originating room.
+func roleScope(a map[string]string) string {
+	if scope, ok := a["scope"]; ok {
+		return scope
+	}
+	if a["role"] == "admin" {
+		return "channel"
+	}
+	return "network"
+}
+
 func (s *session) changeRole(q *question, a map[string]string) v1.ToolResult {
 	nick, role := a["nick"], a["role"]
 	if !girc.IsValidNick(nick) {
@@ -30,19 +43,48 @@ func (s *session) changeRole(q *question, a map[string]string) v1.ToolResult {
 	default:
 		return v1.ToolResult{Status: "invalid_role"}
 	}
-	mask, explicit := q.explicitMasks[s.fold(nick)]
-	if !explicit {
-		mask, _ = s.resolve(nick)
-	}
+	_, mask := s.preferenceTarget(q, nick)
 	if mask == "" {
 		return v1.ToolResult{Status: "identity_unavailable", Data: "Give an exact identity or an unambiguous current nickname."}
 	}
-	if err := s.g.DB.SetRole(state.Actor{Mask: q.mask, Connection: s.id}, mask, role); err != nil {
+	actor := state.Actor{Mask: q.mask, Connection: s.id}
+	scope := roleScope(a)
+	data := map[string]string{"nick": nick, "assignment": role, "scope": scope}
+	var err error
+	switch scope {
+	case "channel", "only_channel":
+		ch := a["channel"]
+		if ch == "" {
+			ch = q.request.Channel
+		}
+		if !addressing.Channel(ch) || role == "ignored" || scope == "only_channel" && role != "admin" {
+			return v1.ToolResult{Status: "invalid_arguments"}
+		}
+		data["channel"] = ch
+		err = s.g.DB.SetChannelAdmin(actor, mask, s.fold(ch), role, scope)
+	case "network":
+		if a["channel"] != "" {
+			return v1.ToolResult{Status: "invalid_arguments"}
+		}
+		if _, explicit := a["scope"]; explicit {
+			err = s.g.DB.SetRole(actor, mask, role)
+		} else {
+			err = s.g.DB.SetLegacyRole(actor, mask, role)
+		}
+	default:
+		return v1.ToolResult{Status: "invalid_arguments"}
+	}
+	if errors.Is(err, state.ErrNetworkAdmin) {
+		return v1.ToolResult{Status: "network_admin_active", Data: "This identity already has network-wide admin. Restrict it with only_channel if the owner asks to narrow its rights."}
+	}
+	if errors.Is(err, state.ErrScopeRequired) {
+		return v1.ToolResult{Status: "role_scope_required", Data: "This identity holds channel admin grants. An explicit scope is required to change them."}
+	}
+	if err != nil {
 		return actionError(err)
 	}
-	data := map[string]string{"nick": nick, "assignment": role}
+	s.checkAudience()
 	if role == "ignored" {
-		s.checkAudience()
 		data["channel_history"] = "retained"
 	}
 	return v1.ToolResult{Status: "ok", Data: data}

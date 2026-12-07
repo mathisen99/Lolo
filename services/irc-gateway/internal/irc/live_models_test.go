@@ -18,7 +18,7 @@ func TestLiveMixedModelQuestion(t *testing.T) {
 		if err := s.g.DB.QueryRow("SELECT request FROM agent_runs WHERE parent='' ORDER BY rowid DESC LIMIT 1").Scan(&id); err != nil {
 			t.Fatal(err)
 		}
-		_, agents, err := s.g.DB.AgentReport("#fixture", id, "current")
+		_, agents, err := s.g.DB.AgentReport("#fixture", id, "current", "")
 		if err != nil || len(agents) != 3 || !slices.Contains(calls, toolspec.Delegate.Name) {
 			t.Fatalf("calls %v agents %+v error %v", calls, agents, err)
 		}

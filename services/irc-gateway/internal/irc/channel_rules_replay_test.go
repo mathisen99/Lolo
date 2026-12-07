@@ -16,6 +16,15 @@ import (
 )
 
 func TestChannelRulesBinaryReplay(t *testing.T) {
+	replayChannelRules(t, false)
+}
+
+func TestChannelAdminBinaryReplay(t *testing.T) {
+	replayChannelRules(t, true)
+}
+
+func replayChannelRules(t *testing.T, channelAdmins bool) {
+	t.Helper()
 	source := os.Getenv("LOLO_REPLAY_WORKER_SOURCE")
 	if source == "" {
 		t.Skip("requires local worker source for binary replay")
@@ -78,9 +87,13 @@ func TestChannelRulesBinaryReplay(t *testing.T) {
 				}
 			}
 			var actions []string
+			var scopes []string
 			for _, tool := range req.Tools {
 				if tool.Name == toolspec.ChannelRules.Name {
 					actions = tool.Parameters.Properties["action"].Enum
+				}
+				if tool.Name == toolspec.RoleChange.Name {
+					scopes = tool.Parameters.Properties["scope"].Enum
 				}
 			}
 			answer := ""
@@ -92,7 +105,20 @@ func TestChannelRulesBinaryReplay(t *testing.T) {
 				if !slices.Equal(actions, []string{"list", "set", "remove"}) {
 					t.Errorf("owner actions: %v", actions)
 				}
-				if turn.Facts.ReplyTo == "NewRelay" {
+				if channelAdmins {
+					if !slices.Equal(scopes, []string{"channel", "only_channel", "network"}) {
+						t.Errorf("missing scoped role tool: %v", scopes)
+					}
+					if result.Status == "" {
+						out = map[string]string{"type": "function_call", "name": toolspec.RoleChange.Name, "call_id": "grant-role", "arguments": `{"nick":"NewRelay","role":"admin","scope":"channel","channel":""}`}
+					} else {
+						data, ok := result.Data.(map[string]any)
+						if !ok || data["channel"] != "#fixture" || data["scope"] != "channel" {
+							t.Errorf("incorrect grant receipt: %+v", result)
+						}
+						answer = "Granted admin in #fixture."
+					}
+				} else if turn.Facts.ReplyTo == "NewRelay" {
 					answer = "We can discuss that here."
 				} else if result.Status == "" {
 					args, _ := json.Marshal(map[string]string{"action": "set", "key": key, "rule": rule})
@@ -103,6 +129,18 @@ func TestChannelRulesBinaryReplay(t *testing.T) {
 			case "NewRelay":
 				if turn.Facts.ChannelRulesExempt {
 					t.Error("member received owner exemption")
+				}
+				if channelAdmins && strings.Contains(turn.Ask.Text, "set a rule") {
+					if !slices.Equal(actions, []string{"list", "set", "remove"}) {
+						t.Errorf("channel admin actions: %v", actions)
+					}
+					if result.Status == "" {
+						args, _ := json.Marshal(map[string]string{"action": "set", "key": key, "rule": rule})
+						out = map[string]string{"type": "function_call", "name": toolspec.ChannelRules.Name, "call_id": "admin-set", "arguments": string(args)}
+					} else {
+						answer = "Saved for this channel."
+					}
+					break
 				}
 				if !slices.Equal(actions, []string{"list"}) {
 					t.Errorf("member actions: %v", actions)
@@ -128,6 +166,36 @@ func TestChannelRulesBinaryReplay(t *testing.T) {
 	defer api.Close()
 	buildFixtureWorker(t, source, api.URL, "")
 	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "BROWSERBASE_API_KEY=", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
+		if channelAdmins {
+			grant, calls := ask("Tester", "#fixture", "Lolo, add NewRelay as admin so he can set rules for this channel.")
+			if !strings.Contains(grant, "granted admin in #fixture") || !slices.Contains(calls, toolspec.RoleChange.Name) {
+				t.Fatal(grant, calls)
+			}
+			result := modelChoice(t, s, "#fixture", "newrelay!u@fixture", toolspec.TaskActivity.Name, map[string]string{"view": "inspect", "scope": "channel", "reference": "", "offset": "", "query": ""})
+			log, ok := result.Data.(state.TaskActivity)
+			if !ok || !slices.ContainsFunc(log.Events, func(e state.TaskEvent) bool {
+				return e.Kind == "tool_start" && e.Tool == toolspec.RoleChange.Name && e.RoleScope == "channel"
+			}) ||
+				!slices.ContainsFunc(log.Events, func(e state.TaskEvent) bool {
+					return e.Kind == "tool_result" && e.Tool == toolspec.RoleChange.Name && e.Status == "ok"
+				}) {
+				t.Fatal(result)
+			}
+			reply, calls := ask("NewRelay", "#fixture", "Lolo, set a rule to decline questions about politics and religion here.")
+			if !strings.Contains(reply, "saved for this channel") || !slices.Contains(calls, toolspec.ChannelRules.Name) {
+				t.Fatal(reply, calls)
+			}
+			for _, nick := range []string{"Lolo", "NewRelay"} {
+				if err := s.handle(girc.ParseEvent(":" + nick + "!u@fixture JOIN #other")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reply, calls = ask("NewRelay", "#other", "Lolo, can we discuss the election?")
+			if !strings.Contains(reply, "we can discuss that here") || slices.Contains(calls, toolspec.ChannelRules.Name) {
+				t.Fatal(reply, calls)
+			}
+			return
+		}
 		reply, calls := ask("Tester", "#fixture", "Lolo, refuse questions about politics and religion in this channel from now on.")
 		if !slices.Contains(calls, toolspec.ChannelRules.Name) || !strings.Contains(reply, "saved for this channel") {
 			t.Fatal(reply, calls)

@@ -82,7 +82,17 @@ func advertised(grants toolspec.Grants, youtubeEnabled bool, q v1.Request) []res
 
 // Keep compatibility variants consistent between advertisement and execution.
 func effectiveDefinition(d toolspec.Definition, grants toolspec.Grants, q v1.Request) toolspec.Definition {
+	d = baseDefinition(d, grants, q)
+	if q.OwnerUserTargets {
+		d = toolspec.WithUserTarget(d)
+	}
+	return d
+}
+
+func baseDefinition(d toolspec.Definition, grants toolspec.Grants, q v1.Request) toolspec.Definition {
 	switch {
+	case d.Name == toolspec.RoleChange.Name && q.ChannelAdminScopes:
+		return toolspec.ScopedRoleChange
 	case d.Name == toolspec.Notes.Name && q.NetworkPersonalNotes:
 		return toolspec.NetworkNotes
 	case d.Name == toolspec.TradingGame.Name && !q.TradingOrderTerms:

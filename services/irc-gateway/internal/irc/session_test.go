@@ -199,7 +199,9 @@ func TestRolesCommandsAndRoster(t *testing.T) {
 		t.Fatal(err)
 	}
 	feed(":Boss!i@cloak JOIN #test-room")
-	modelChoice(t, s, "#test-room", "boss!i@cloak", "change_user_role", map[string]string{"nick": "Admin", "role": "admin"})
+	if r := modelChoice(t, s, "#test-room", "boss!i@cloak", "change_user_role", map[string]string{"nick": "Admin", "role": "admin", "scope": "network", "channel": ""}); r.Status != "ok" {
+		t.Fatal(r)
+	}
 	feed(":Admin!ident@other JOIN #test-room")
 	modelChoice(t, s, "#test-room", "admin!ident@other", "change_channel", map[string]string{"channel": "#fake", "action": "join"})
 	feed(":Admin!ident@home JOIN #test-room")

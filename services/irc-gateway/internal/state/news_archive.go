@@ -132,7 +132,7 @@ func (s *Store) QueueReadNews(ctx context.Context, room, source string, limit in
 			return err
 		}
 		for _, owner := range owners {
-			role, err := s.Role(owner)
+			role, err := s.ChannelRole(owner, room)
 			if err != nil {
 				return err
 			}
@@ -221,7 +221,7 @@ func (s *Store) SeedNews(ctx context.Context) error {
 		if w.Paused {
 			continue
 		}
-		role, e := s.Role(w.Owner)
+		role, e := s.ChannelRole(w.Owner, w.Room)
 		if e != nil {
 			return e
 		}

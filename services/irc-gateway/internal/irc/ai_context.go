@@ -96,6 +96,14 @@ func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger boo
 	room.history.Add(now, line)
 	if mention {
 		q := &question{key: key, mask: mask, explicitMasks: explicit, nick: nick, room: room, started: now, request: v1.Request{Participation: s.g.toolRequests != nil, ID: rand.Text(), Bot: s.nick, Channel: channel, Ask: line}}
+		if s.enabled["account-tag"] {
+			account := e.Tags["account"]
+			q.tradeAccount = s.fold(account)
+			if account == "*" {
+				q.tradeAccount = ""
+			}
+			q.tradeIdentityKnown = q.tradeAccount != "" || s.g.Config.Bouncer == nil
+		}
 		if !admission.Allowed {
 			s.skipProtectedMention(q, admission)
 			return

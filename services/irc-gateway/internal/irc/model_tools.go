@@ -176,6 +176,9 @@ func (s *session) modelTool(q *question, name string, a map[string]string) v1.To
 		return actionError(err)
 	}
 	scope, target := s.preferenceTarget(q, a["nick"])
+	if scope == "others" && role == "owner" {
+		q.usedOwnerTarget = true
+	}
 	if scope == "others" && role != "owner" {
 		return v1.ToolResult{Status: "not_permitted"}
 	}
@@ -209,7 +212,7 @@ func (s *session) modelTool(q *question, name string, a map[string]string) v1.To
 	if err != nil {
 		return actionError(err)
 	}
-	id, agents, err := s.g.DB.AgentReport(q.request.Channel, q.request.ID, a["answer"])
+	id, agents, err := s.g.DB.AgentReport(q.request.Channel, q.request.ID, a["answer"], target)
 	if err != nil {
 		return v1.ToolResult{Status: "answer_unavailable"}
 	}

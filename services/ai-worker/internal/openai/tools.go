@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"lolo.local/ai-worker/internal/features/artifacts"
 	"lolo.local/ai-worker/internal/features/attachment"
 	"lolo.local/ai-worker/internal/features/citations"
 	"lolo.local/ai-worker/internal/responsetext"
@@ -78,7 +79,7 @@ func (g *Generator) toolOutputs(ctx context.Context, q v1.Request, p *responses.
 	return true
 }
 
-func readAnswer(reply *v1.Reply, resp *responses.Response, sources citations.Set, observed ...string) {
+func readAnswer(reply *v1.Reply, resp *responses.Response, sources citations.Set, files *artifacts.Set, observed ...string) {
 	var answer struct {
 		Answer, Summary string
 		Sources         []string `json:"source_urls"`
@@ -88,6 +89,8 @@ func readAnswer(reply *v1.Reply, resp *responses.Response, sources citations.Set
 		reply.Failure = "incomplete_answer"
 		return
 	}
+	answer.Answer = files.Render(answer.Answer, observed)
+	answer.Summary = files.Render(answer.Summary, observed)
 	printed := attachment.Links(ircformat.PlainLinks(answer.Answer))
 	links, rejected := sources.Select(answer.Sources, printed)
 	// A user may ask for the original shared URL without independently verifying the page.

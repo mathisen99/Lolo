@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"time"
-
-	"lolo.local/contracts/toolspec"
 )
 
 const pageRequestSchema = `
@@ -88,7 +86,7 @@ func (s *Store) DecidePage(p PageRequest, mask, decision string, now time.Time) 
 		return ErrDenied
 	}
 	res, err := s.Exec(`UPDATE page_requests SET status=?,approver=? WHERE id=? AND room=? AND network=? AND status='pending' AND expires>?
- AND EXISTS(SELECT 1 FROM users WHERE network=page_requests.network AND mask=? AND role IN('admin','owner'))`, status, mask, p.ID, p.Room, s.Network, now.UnixMilli(), mask)
+ AND (`+channelRoleSQL+`) IN('admin','owner','channel_admin')`, status, mask, p.ID, p.Room, s.Network, now.UnixMilli(), p.Room, s.Network, mask)
 	return pageChanged(res, err)
 }
 func pageChanged(res sql.Result, err error) error {
@@ -110,7 +108,7 @@ func (s *Store) StartPageBuild(p PageRequest, build string, now time.Time) error
 		return err
 	}
 	defer tx.Rollback()
-	moderator, err := role(tx, s.Network, p.Approver)
+	moderator, err := channelRole(tx, s.Network, p.Approver, p.Room)
 	if err != nil {
 		return err
 	}
@@ -118,7 +116,7 @@ func (s *Store) StartPageBuild(p PageRequest, build string, now time.Time) error
 	if err != nil {
 		return err
 	}
-	if !toolspec.Admin.Allows(moderator) || requester == "ignored" {
+	if !isRoomModerator(moderator) || requester == "ignored" {
 		return ErrDenied
 	}
 	err = pageChanged(tx.Exec("UPDATE page_requests SET status='building',build=? WHERE network=? AND room=? AND id=? AND requester=? AND approver=? AND expires>? AND status='approved'", build, s.Network, p.Room, p.ID, p.Requester, p.Approver, now.UnixMilli()))

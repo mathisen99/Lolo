@@ -18,6 +18,7 @@ func TestSameChannelOrderRunsDuringActiveAnswer(t *testing.T) {
 	s := newSession(g, &wire{outgoing: make(chan string, 10), aiOut: make(chan aiPacket, 4)}, "test")
 	s.ai = newAI(t.Context())
 	s.ready = true
+	s.enabled["account-tag"] = true
 	defer s.closeAI()
 	feed := func(line string) {
 		t.Helper()

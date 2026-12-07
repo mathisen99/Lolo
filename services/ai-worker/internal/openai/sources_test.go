@@ -52,7 +52,7 @@ func TestAnswerRetainsSourcesAndDisplaysThemOnRequest(t *testing.T) {
 				t.Fatal(err)
 			}
 			var reply v1.Reply
-			readAnswer(&reply, &response, evidence)
+			readAnswer(&reply, &response, evidence, nil)
 			if tc.name == "citation only" {
 				if reply.Failure != "citation_unverified" || reply.Answer != "" {
 					t.Fatal(reply)

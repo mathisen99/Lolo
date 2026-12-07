@@ -23,8 +23,9 @@ type lookup struct {
 }
 type toolJob struct {
 	lookup
-	q     *question
-	start time.Time
+	target userTarget
+	q      *question
+	start  time.Time
 }
 
 func (g *Gateway) runWithTools(ctx context.Context) error {
@@ -98,7 +99,6 @@ func (s *session) toolLookup(req lookup) {
 			req.reply <- v1.ToolResult{Status: "not_permitted"}
 			return
 		}
-		req.call.Phase = "execute"
 	}
 	if req.call.Agent != "" && req.call.Agent != "main" {
 		if q.models == nil || q.models.agents[req.call.Agent] == 0 || !toolspec.ChildTool(req.call.Name, req.call.Operation, q.models.plan.Limits.Depth > q.models.agents[req.call.Agent]) {
@@ -120,7 +120,7 @@ func (s *session) toolLookup(req lookup) {
 		s.actionScopeResult(j)
 		return
 	}
-	if req.call.Phase == "execute" {
+	if req.call.Phase == "execute" || req.call.Phase == "route_recall" {
 		s.executeGateway(j)
 		return
 	}
@@ -189,7 +189,7 @@ func (s *session) readGateway(j toolJob, args map[string]string) {
 	case toolspec.AnswerSources.Name:
 		result = s.answerSources(j, args["message_id"])
 	case toolspec.BotStatus.Name:
-		result = s.requestStatus(j.q, time.Now())
+		result = s.requestStatus(j, time.Now())
 	case toolspec.Clock.Name:
 		result = clockTool(time.Now(), args["zone"])
 	case toolspec.Room.Name:

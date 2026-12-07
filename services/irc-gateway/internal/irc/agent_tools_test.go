@@ -26,7 +26,7 @@ func modelChoice(t *testing.T, s *session, ch, mask, name string, args map[strin
 	}
 	ctx, cancel := context.WithCancel(s.ai.ctx)
 	defer cancel()
-	q := &question{key: key, nick: nick, mask: mask, room: s.info[key], ctx: ctx, stop: cancel, started: time.Now(), request: v1.Request{ID: "fixture", Channel: ch, Tools: true}}
+	q := &question{tradeIdentityKnown: true, key: key, nick: nick, mask: mask, room: s.info[key], ctx: ctx, stop: cancel, started: time.Now(), request: v1.Request{ID: "fixture", Channel: ch, Tools: true}}
 	s.advertiseTools(q)
 	s.ai.active[q.request.ID] = q
 	defer delete(s.ai.active, q.request.ID)

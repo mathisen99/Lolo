@@ -19,7 +19,7 @@ func (s *session) manageNotes(j toolJob, a map[string]string) v1.ToolResult {
 	bad := v1.ToolResult{Status: "invalid_arguments"}
 	channel, paged := a["channel"]
 	read := op == "list" || op == "find"
-	if channel != "" && (!read || scope != "personal" || !addressing.Channel(channel)) {
+	if channel != "" && (!read && j.target.mask == "" || scope != "personal" || !addressing.Channel(channel)) {
 		return bad
 	}
 	if (scope != "personal" && scope != "channel") || s.g.Trace.ChatText(body) != body {
@@ -41,7 +41,7 @@ func (s *session) manageNotes(j toolJob, a map[string]string) v1.ToolResult {
 		if paged && scope == "personal" {
 			room = s.fold(channel)
 		}
-		page, e := s.g.DB.Notes(j.ctx, room, q.mask, scope, body, before)
+		page, e := s.g.DB.Notes(j.ctx, room, j.subject().mask, scope, body, before, j.target.mask != "")
 		if e != nil {
 			return actionError(e)
 		}
@@ -70,7 +70,11 @@ func (s *session) manageNotes(j toolJob, a map[string]string) v1.ToolResult {
 	if (op == "forget") != (body == "") {
 		return bad
 	}
-	id, e = s.g.DB.ChangeNote(j.ctx, q.key, q.mask, scope, op, body, q.request.ID, id)
+	room := q.key
+	if j.target.mask != "" && scope == "personal" && (channel != "" || op != "save") {
+		room = s.fold(channel)
+	}
+	id, e = s.g.DB.ChangeNote(j.ctx, room, j.subject().mask, scope, op, body, q.request.ID, id, j.target.mask != "")
 	if errors.Is(e, sql.ErrNoRows) {
 		return v1.ToolResult{Status: "note_unavailable"}
 	}

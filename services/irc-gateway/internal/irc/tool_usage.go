@@ -30,7 +30,8 @@ func (s *session) usageTool(q *question, c v1.ToolCall) v1.ToolResult {
 		if subject == "everyone" {
 			mask = ""
 		} else {
-			mask = s.members[q.key][s.fold(subject)]
+			target, _ := s.ownerTarget(q, subject)
+			mask = target.mask
 			if mask == "" {
 				return v1.ToolResult{Status: "identity_unavailable"}
 			}

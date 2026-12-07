@@ -41,6 +41,6 @@ func (s *session) approvedPageAllowed(q *question, policy toolspec.Policy) bool 
 	if q.page == nil {
 		return false
 	}
-	role, err := s.g.DB.Role(q.page.Approver)
+	role, err := s.g.DB.ChannelRole(q.page.Approver, q.page.Room)
 	return err == nil && policy.Allows(role, pageAction(*q.page), "") && policy.Allows(role, toolspec.PageReview.Name, "") && s.g.DB.PageBuildAuthorized(q.page.ID, q.request.ID, q.mask)
 }

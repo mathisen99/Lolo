@@ -121,7 +121,7 @@ func (s *session) deliverFeed(ctx context.Context) error {
 		return e
 	}
 	for _, n := range notices {
-		role, e := s.g.DB.Role(n.Owner)
+		role, e := s.g.DB.ChannelRole(n.Owner, n.Room)
 		if e != nil {
 			return e
 		}
@@ -134,7 +134,17 @@ func (s *session) deliverFeed(ctx context.Context) error {
 		}
 		p := aiPacket{
 			ctx: ctx, line: line,
-			before: func() (bool, error) { return s.g.DB.ClaimFeed(n, time.Now()) },
+			before: func() (bool, error) {
+				role, err := s.g.DB.ChannelRole(n.Owner, n.Room)
+				if err != nil {
+					return false, err
+				}
+				current, err := s.g.DB.ToolPolicy()
+				if err != nil || !current.Allows(role, toolspec.FeedWatches.Name, "create") {
+					return false, err
+				}
+				return s.g.DB.ClaimFeed(n, time.Now())
+			},
 			unsent: func() error { return s.g.DB.ReleaseFeed(n) },
 			written: func() error {
 				if e := s.g.DB.FeedWritten(n, time.Now()); e != nil {

@@ -96,3 +96,5 @@ The gateway advertises `market_data` and `trading_game` with operation-scoped gr
 An opted-in gateway sends a typed, player-visible snapshot to the worker at `POST /v1/trading-board`. The worker publishes it under its Botbin account and returns the verified scoreboard URL. The `trading_game.scoreboard` inspection returns the shared link without creating a game account. Private identity and request fields stay in the gateway.
 
 The `publish_host_image` worker tool requires a gateway grant for the main agent of a verified owner with host shell access. Authorization and completion use the existing tool phases. A successful completion supplies the Botbin viewer URL as the publication receipt. Older gateways omit the grant.
+
+A gateway sets `channel_admin_scopes` on a verified owner's request to advertise the `scope` and `channel` fields of `change_user_role`. An empty channel selects the originating room. The worker uses the two-field schema when the flag is absent. On an upgraded gateway, a legacy admin grant defaults to the originating room and a legacy network-role change cannot clear existing channel grants.

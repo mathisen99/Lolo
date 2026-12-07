@@ -239,7 +239,7 @@ func TestArchivedLinkCanBeSharedWithoutCreatingACitation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var reply v1.Reply
-	readAnswer(&reply, &resp, nil, u)
+	readAnswer(&reply, &resp, nil, nil, u)
 	if !strings.Contains(reply.Answer, u) || len(reply.SourceURLs) > 0 || reply.PasteURL != "" {
 		t.Fatal(reply)
 	}

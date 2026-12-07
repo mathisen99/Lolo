@@ -41,7 +41,7 @@ func (s *session) taskActivity(j toolJob, a map[string]string) v1.ToolResult {
 	if err != nil {
 		return v1.ToolResult{Status: "unavailable"}
 	}
-	tasks, err := s.g.DB.FindTasks(j.ctx, q.request.Channel, q.key, q.mask, q.request.ID, scope, ref, query, j.start, limit, skip)
+	tasks, err := s.g.DB.FindTasks(j.ctx, q.request.Channel, q.key, j.subject().mask, q.request.ID, scope, ref, query, j.start, limit, skip)
 	if err != nil {
 		return v1.ToolResult{Status: "unavailable"}
 	}

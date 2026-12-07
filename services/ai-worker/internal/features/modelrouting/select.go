@@ -115,6 +115,9 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 	format := responses.ResponseFormatTextConfigParamOfJSONSchema("execution_choices", schema)
 	format.OfJSONSchema.Strict = sdk.Bool(true)
 	guidance := audienceInstructions + " " + routingInstructions
+	if q.OwnerUserTargets {
+		guidance += " When the owner asks to inspect or change a user's records, address the result to the owner unless they request delivery to someone else."
+	}
 	if q.Participation {
 		guidance = participationInstructions + " " + guidance
 	}

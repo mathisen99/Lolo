@@ -47,7 +47,7 @@ func reminderSchedule(value string, asked time.Time) (int64, string, string, boo
 	return due, parts[1], parts[2], e == nil
 }
 func (s *session) manageReminders(j toolJob, a map[string]string) v1.ToolResult {
-	q := j.q
+	q, subject := j.q, j.subject()
 	bad := v1.ToolResult{Status: "invalid_arguments"}
 	switch a["action"] {
 	case "reschedule":
@@ -59,7 +59,7 @@ func (s *session) manageReminders(j toolJob, a map[string]string) v1.ToolResult 
 		if id == s.sendingReminder {
 			return v1.ToolResult{Status: "reminder_unavailable"}
 		}
-		if e = s.g.DB.Reschedule(j.ctx, id, q.key, q.mask, rule, zone, due); errors.Is(e, sql.ErrNoRows) {
+		if e = s.g.DB.Reschedule(j.ctx, id, q.key, subject.mask, rule, zone, due); errors.Is(e, sql.ErrNoRows) {
 			return v1.ToolResult{Status: "reminder_unavailable"}
 		} else if e != nil {
 			return actionError(e)
@@ -73,13 +73,13 @@ func (s *session) manageReminders(j toolJob, a map[string]string) v1.ToolResult 
 			if a["id"] != "" {
 				return bad
 			}
-			items, err := s.g.DB.OwnReminders(j.ctx, q.key, q.mask)
+			items, err := s.g.DB.OwnReminders(j.ctx, q.key, subject.mask)
 			if err != nil {
 				return actionError(err)
 			}
 			var list []map[string]any
 			for _, item := range items {
-				list = append(list, map[string]any{"id": item.ID, "recipient": item.Recipient, "from": item.SenderNick, "can_reschedule": item.SenderMask == q.mask, "message": item.Body, "when": reminderWhen(item.Due), "repeat": item.Rule, "zone": item.Zone})
+				list = append(list, map[string]any{"id": item.ID, "recipient": item.Recipient, "from": item.SenderNick, "can_reschedule": item.SenderMask == subject.mask, "message": item.Body, "when": reminderWhen(item.Due), "repeat": item.Rule, "zone": item.Zone})
 			}
 			return v1.ToolResult{Status: "ok", Count: len(list), Data: list}
 		}
@@ -90,7 +90,7 @@ func (s *session) manageReminders(j toolJob, a map[string]string) v1.ToolResult 
 		if id == s.sendingReminder {
 			return v1.ToolResult{Status: "reminder_unavailable"}
 		}
-		err = s.g.DB.CancelReminder(j.ctx, id, q.key, q.mask)
+		err = s.g.DB.CancelReminder(j.ctx, id, q.key, subject.mask)
 		if errors.Is(err, sql.ErrNoRows) {
 			return v1.ToolResult{Status: "reminder_unavailable"}
 		}
@@ -106,7 +106,7 @@ func (s *session) manageReminders(j toolJob, a map[string]string) v1.ToolResult 
 		}
 		nick := a["nick"]
 		if nick == "" {
-			nick = q.nick
+			nick = subject.nick
 		}
 		if !girc.IsValidNick(nick) || len(nick) > 64 || strings.Contains(nick, "?") || s.fold(nick) == s.fold(s.nick) || s.fold(nick) == s.fold(s.g.Config.Nick) {
 			return bad
@@ -114,6 +114,9 @@ func (s *session) manageReminders(j toolJob, a map[string]string) v1.ToolResult 
 		key := s.fold(nick)
 		here, present := s.members[q.key][key]
 		mask, explicit := q.explicitMasks[key]
+		if j.target.mask != "" && key == s.fold(subject.nick) {
+			mask, explicit = subject.mask, true
+		}
 		if explicit && mask == "" {
 			return v1.ToolResult{Status: "ambiguous_recipient"}
 		}
@@ -135,7 +138,11 @@ func (s *session) manageReminders(j toolJob, a map[string]string) v1.ToolResult 
 				}
 			}
 		}
-		r := state.Reminder{Room: q.key, SenderMask: q.mask, SenderNick: q.nick, Recipient: key, TargetMask: mask, Body: body, Due: due, Rule: rule, Zone: zone, WaitJoin: due == 0 && present && (here == "" || mask == here)}
+		sender := q.nick
+		if j.target.mask != "" {
+			sender += " for " + subject.nick
+		}
+		r := state.Reminder{Room: q.key, SenderMask: subject.mask, SenderNick: sender, Recipient: key, TargetMask: mask, Body: body, Due: due, Rule: rule, Zone: zone, WaitJoin: due == 0 && present && (here == "" || mask == here)}
 		id, status, err := s.g.DB.SaveReminder(j.ctx, q.request.ID, r)
 		if errors.Is(err, state.ErrReminderLimit) {
 			return v1.ToolResult{Status: "pending_reminder_limit"}

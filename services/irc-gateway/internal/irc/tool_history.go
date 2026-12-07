@@ -91,7 +91,7 @@ func (s *session) prepareHistory(j toolJob, a map[string]string) (historyRead, v
 	switch a["scope"] {
 	case "self":
 		search.Self = true
-		search.Person = s.g.DB.MemoryPerson(j.q.key, j.q.mask)
+		search.Person = s.g.DB.MemoryPerson(j.q.key, j.subject().mask)
 	case "channel":
 		if search.MessageID == "" && search.Topic == "" && (a["speaker"] != "" || (a["from"] == "" && a["through"] == "")) {
 			return historyRead{}, v1.ToolResult{Status: "topic_or_date_required"}
@@ -206,7 +206,7 @@ func (s *session) historyPage(read historyRead, page state.MemoryPage) v1.ToolRe
 	if next := search.Offset + len(page.Matches); len(page.Matches) > 0 && next < page.Total {
 		data["next_offset"] = strconv.Itoa(next)
 	}
-	if read.scope == "self" {
+	if read.scope == "self" && j.target.mask == "" {
 		if role, _ := s.g.DB.Role(j.q.mask); role == "owner" {
 			data["verified_role"] = "owner"
 			data["creator"] = "Mathisen"

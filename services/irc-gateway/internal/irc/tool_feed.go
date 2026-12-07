@@ -30,6 +30,18 @@ func (s *session) feedTool(j toolJob, a map[string]string) {
 	bad := v1.ToolResult{Status: "invalid_arguments"}
 	op := a["action"]
 	w := state.FeedWatch{}
+	roomOnly := false
+	if op != "" {
+		role, err := s.g.DB.Role(j.q.mask)
+		if err != nil {
+			s.toolDone(j, actionError(err))
+			return
+		}
+		roomOnly = role != "admin" && role != "owner"
+		if !roomOnly {
+			j.q.usedNetworkAdmin = true
+		}
+	}
 	if a["id"] != "" {
 		id, e := strconv.ParseInt(a["id"], 10, 64)
 		if e != nil || id < 1 || op == "create" || op == "list" {
@@ -37,7 +49,7 @@ func (s *session) feedTool(j toolJob, a map[string]string) {
 			return
 		}
 		ws, e := s.g.DB.FeedWatches(j.ctx, "", id)
-		if e != nil || len(ws) == 0 {
+		if e != nil || len(ws) == 0 || roomOnly && ws[0].Room != j.q.key {
 			s.toolDone(j, v1.ToolResult{Status: "watch_unavailable"})
 			return
 		}
@@ -61,6 +73,9 @@ func (s *session) feedTool(j toolJob, a map[string]string) {
 			if e != nil {
 				s.toolDone(j, actionError(e))
 				return
+			}
+			if roomOnly {
+				ws = slices.DeleteFunc(ws, func(w state.FeedWatch) bool { return w.Room != j.q.key })
 			}
 			s.toolDone(j, v1.ToolResult{Status: "ok", Count: len(ws), Data: ws})
 		case "inspect":
@@ -113,6 +128,10 @@ func (s *session) feedTool(j toolJob, a map[string]string) {
 		w.Room = s.fold(a["channel"])
 		if w.Room == "" {
 			w.Room = j.q.key
+		}
+		if roomOnly && w.Room != j.q.key {
+			s.toolDone(j, v1.ToolResult{Status: "not_permitted"})
+			return
 		}
 		if !addressing.Channel(w.Room) || !s.allowsChannel(w.Room) || s.members[w.Room] == nil {
 			s.toolDone(j, v1.ToolResult{Status: "channel_unavailable"})

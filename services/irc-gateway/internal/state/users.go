@@ -76,6 +76,9 @@ func (s *Store) Claim(a Actor, pass string) error {
 	if subtle.ConstantTimeCompare(x[:], y[:]) != 1 {
 		return ErrDenied
 	}
+	if _, err = tx.Exec("DELETE FROM channel_admins WHERE network=? AND mask=?", s.Network, a.Mask); err != nil {
+		return err
+	}
 	if _, err = tx.Exec("UPDATE claim SET consumed=1"); err == nil {
 		_, err = tx.Exec("INSERT INTO users VALUES(?,?,'owner') ON CONFLICT(network,mask) DO UPDATE SET role='owner'", s.Network, a.Mask)
 	}
@@ -130,6 +133,17 @@ func role(db queryer, network, mask string) (string, error) {
 }
 func (s *Store) Role(mask string) (string, error) { return role(s.DB, s.Network, mask) }
 func (s *Store) SetRole(a Actor, target, newRole string) error {
+	return s.setRole(a, target, newRole, true)
+}
+
+// Older workers cannot express which grants the owner intends to remove.
+func (s *Store) SetLegacyRole(a Actor, target, newRole string) error {
+	return s.setRole(a, target, newRole, false)
+}
+
+var ErrScopeRequired = errors.New("explicit scope required for channel admin changes")
+
+func (s *Store) setRole(a Actor, target, newRole string, explicitScope bool) error {
 	tx, err := s.Begin()
 	if err != nil {
 		return err
@@ -150,6 +164,24 @@ func (s *Store) SetRole(a Actor, target, newRole string) error {
 	}
 	if old == "owner" || (actor != "owner" && (actor != "admin" || old == "admin" || newRole == "admin")) {
 		return ErrDenied
+	}
+	// Only the owner may reset an identity that holds channel admin grants.
+	if actor != "owner" || !explicitScope {
+		var scoped bool
+		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM channel_admins WHERE network=? AND mask=?)", s.Network, target).Scan(&scoped); err != nil {
+			return err
+		}
+		if scoped {
+			if actor == "owner" {
+				return ErrScopeRequired
+			}
+			return ErrDenied
+		}
+	}
+	if newRole != "admin" {
+		if _, err = tx.Exec("DELETE FROM channel_admins WHERE network=? AND mask=?", s.Network, target); err != nil {
+			return err
+		}
 	}
 	if newRole == "delete" {
 		var r sql.Result

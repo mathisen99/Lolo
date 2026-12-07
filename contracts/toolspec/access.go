@@ -98,7 +98,22 @@ func RoleFloor(rule string) Level {
 	return Normal
 }
 
+// ChannelAdmin is an effective role derived for a single room, never a network assignment.
+const ChannelAdmin = "channel_admin"
+
+func roleForTool(role, name string) string {
+	if role != ChannelAdmin {
+		return role
+	}
+	switch name {
+	case ChannelRules.Name, PageReview.Name, PageStatus.Name, PublishPage.Name, RevisePage.Name, FeedWatches.Name, Notes.Name:
+		return "admin"
+	}
+	return "normal"
+}
+
 func (p Policy) Allows(role, name, op string) bool {
+	role = roleForTool(role, name)
 	d, ok := Find(name)
 	if !ok || !RoleFloor(name).Allows(role) || !p.Level(name).Allows(role) {
 		return false
@@ -111,9 +126,10 @@ func (p Policy) Allows(role, name, op string) bool {
 	}
 	return p.Level(name + "." + op).Allows(role)
 }
-func (p Policy) Grants(role string) Grants {
+func (p Policy) Grants(actorRole string) Grants {
 	out := Grants{}
 	for _, d := range All {
+		role := roleForTool(actorRole, d.Name)
 		if !RoleFloor(d.Name).Allows(role) || !p.Level(d.Name).Allows(role) {
 			continue
 		}

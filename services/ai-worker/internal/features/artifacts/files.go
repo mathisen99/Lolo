@@ -23,6 +23,7 @@ type File struct {
 }
 type Set struct {
 	sync.Mutex
+	receipts     []Receipt
 	publications map[string]func() (string, error)
 	files        map[string]File
 	size         int

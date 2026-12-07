@@ -22,7 +22,7 @@ type NotePage struct {
 	NextBefore int64  `json:"next_before,omitempty"`
 }
 
-func (s *Store) Notes(ctx context.Context, room, mask, scope, find string, before int64) (NotePage, error) {
+func (s *Store) Notes(ctx context.Context, room, mask, scope, find string, before int64, authorOnly bool) (NotePage, error) {
 	const pageSize = 50
 	query := `SELECT id,body,room FROM notes WHERE network=?`
 	args := []any{s.Network}
@@ -35,6 +35,10 @@ func (s *Store) Notes(ctx context.Context, room, mask, scope, find string, befor
 			return NotePage{}, ErrDenied
 		}
 		query += ` AND scope='channel'`
+		if authorOnly {
+			query += " AND author=?"
+			args = append(args, mask)
+		}
 	default:
 		return NotePage{}, ErrDenied
 	}
@@ -65,14 +69,26 @@ func (s *Store) Notes(ctx context.Context, room, mask, scope, find string, befor
 	}
 	return page, rows.Err()
 }
-func (s *Store) ChangeNote(ctx context.Context, room, mask, scope, op, body, request string, id int64) (int64, error) {
+func (s *Store) ChangeNote(ctx context.Context, room, mask, scope, op, body, request string, id int64, authorOnly bool) (int64, error) {
 	if op == "save" {
 		err := s.QueryRowContext(ctx, `INSERT INTO notes(network,room,author,scope,body,created,origin) VALUES(?,?,?,?,?,?,?) ON CONFLICT(network,room,author,origin,scope,body) DO UPDATE SET origin=excluded.origin RETURNING id`, s.Network, room, mask, scope, body, time.Now().UnixMilli(), request).Scan(&id)
 		return id, err
 	}
-	where := ` WHERE network=? AND room=? AND id=? AND scope=? AND (author=? OR (scope='channel' AND EXISTS(SELECT 1 FROM users WHERE network=notes.network AND mask=? AND role IN('admin','owner')))) RETURNING id`
+	where := ` WHERE network=? AND id=? AND scope=?`
+	args := []any{s.Network, id, scope}
+	if room != "" || !authorOnly || scope != "personal" {
+		where += " AND room=?"
+		args = append(args, room)
+	}
+	if authorOnly {
+		where += " AND author=?"
+		args = append(args, mask)
+	} else {
+		where += ` AND (author=? OR (scope='channel' AND (` + channelRoleSQL + `) IN('admin','owner','channel_admin')))`
+		args = append(args, mask, room, s.Network, mask)
+	}
+	where += " RETURNING id"
 	var row *sql.Row
-	args := []any{s.Network, room, id, scope, mask, mask}
 	switch op {
 	case "update":
 		row = s.QueryRowContext(ctx, "UPDATE notes SET body=?"+where, append([]any{body}, args...)...)

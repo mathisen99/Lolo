@@ -10,7 +10,7 @@ import (
 func (s *session) actionScopeResult(j toolJob) {
 	c, q := j.call, j.q
 	spec, ok := toolspec.Find(c.Name)
-	if !ok || (!spec.Gateway && c.Name != toolspec.HostImage.Name) || !spec.Mutation || q.request.ToolAccess == nil ||
+	if !ok || (!spec.Gateway && c.Name != toolspec.HostImage.Name) || (!spec.Mutation && !(q.request.OwnerUserTargets && toolspec.UserTarget(c.Name))) || q.request.ToolAccess == nil ||
 		!q.request.ToolAccess.Has(c.Name, "") || !s.grants(q).Has(c.Name, "") {
 		j.reply <- v1.ToolResult{Status: "not_permitted"}
 		return

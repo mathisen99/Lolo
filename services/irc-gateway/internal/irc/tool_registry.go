@@ -11,10 +11,13 @@ import (
 	"time"
 )
 
-type toolUse struct{ name, op string }
+type toolUse struct {
+	name, op     string
+	networkScope bool
+}
 
 func (s *session) grants(q *question) toolspec.Grants {
-	role, err := s.g.DB.Role(q.mask)
+	role, err := s.g.DB.ChannelRole(q.mask, q.key)
 	if err != nil || role == "ignored" {
 		return nil
 	}
@@ -59,6 +62,9 @@ func (s *session) advertiseTools(q *question) {
 		grants = toolspec.Grants{}
 	}
 	q.request.ToolAccess = &grants
+	role, _ := s.g.DB.Role(q.mask)
+	q.request.OwnerUserTargets = role == "owner"
+	q.request.ChannelAdminScopes = role == "owner"
 	q.request.NetworkPersonalNotes = true
 	q.request.TradingOrderTerms = true
 	q.request.HostActions = true
@@ -123,7 +129,7 @@ func (s *session) externalCall(q *question, c v1.ToolCall) v1.ToolResult {
 		if _, active := q.models.agents["main"]; !active {
 			return deny
 		}
-		q.uses = append(q.uses, toolUse{toolspec.HostBash.Name, ""})
+		q.uses = append(q.uses, toolUse{name: toolspec.HostBash.Name})
 	}
 	if c.Name == toolspec.Files.Name && c.Operation == "generate" && !s.grants(q).Has(toolspec.Python.Name, "offline") {
 		return deny
@@ -178,7 +184,7 @@ func (s *session) externalCall(q *question, c v1.ToolCall) v1.ToolResult {
 		ex.site = site
 	}
 	q.executions[c.CallID] = ex
-	u := toolUse{c.Name, c.Operation}
+	u := toolUse{name: c.Name, op: c.Operation}
 	q.uses = append(q.uses, u)
 	s.activity(q, "tool_start", "Running "+c.Name, state.Event{Tool: c.Name, Outcome: "authorized", Body: s.g.Trace.ChatText(c.Detail), Detail: traceTool(c)})
 	if c.Name == toolspec.PublishPage.Name {
@@ -234,6 +240,7 @@ func (s *session) finishExternalCall(q *question, ex execution, c v1.ToolCall) v
 		if err := s.g.DB.SaveArtifactReceipts(q.ctx, q.key, q.request.ID, c.Name, links, time.Now()); err != nil {
 			return actionError(err)
 		}
+		newFile := c.Name != toolspec.Files.Name || !slices.Contains(q.artifactURLs, c.Detail)
 		for _, link := range links {
 			if !slices.Contains(q.artifactURLs, link) {
 				q.artifactURLs = append(q.artifactURLs, link)
@@ -246,7 +253,9 @@ func (s *session) finishExternalCall(q *question, ex execution, c v1.ToolCall) v
 			q.pasteURL = links[0]
 			q.revisionCommitted = c.Name == toolspec.RevisePage.Name || q.revisionCommitted
 		}
-		s.activity(q, "published", "Publication confirmed", state.Event{Outcome: "published", Body: strings.Join(links, " ")})
+		if newFile {
+			s.activity(q, "published", "Publication confirmed", state.Event{Tool: c.Name, Outcome: "published", Body: strings.Join(links, " ")})
+		}
 	}
 	if c.Name == toolspec.Image.Name && c.Status != "ok" && c.RoundUsage == nil {
 		if err := s.g.DB.ReleaseUnsubmittedImage(q.request.ID, c.CallID); err != nil {

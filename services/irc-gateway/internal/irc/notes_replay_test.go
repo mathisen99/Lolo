@@ -14,7 +14,15 @@ import (
 )
 
 func TestNotesBinaryChannelReplay(t *testing.T) {
-	source := os.Getenv("LOLO_REPLAY_WORKER_SOURCE")
+	replayNotes(t, os.Getenv("LOLO_REPLAY_WORKER_SOURCE"), false)
+}
+
+func TestOwnerNotesBinaryChannelReplay(t *testing.T) {
+	replayNotes(t, os.Getenv("LOLO_REPLAY_OWNER_WORKER_SOURCE"), true)
+}
+
+func replayNotes(t *testing.T, source string, owner bool) {
+	t.Helper()
 	if source == "" {
 		t.Skip("requires local worker source for binary replay")
 	}
@@ -23,6 +31,10 @@ func TestNotesBinaryChannelReplay(t *testing.T) {
 		var req struct {
 			Text  struct{ Format struct{ Name string } }
 			Input []struct{ Type, Output string }
+			Tools []struct {
+				Name       string
+				Parameters struct{ Properties map[string]any }
+			}
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
@@ -36,8 +48,21 @@ func TestNotesBinaryChannelReplay(t *testing.T) {
 		switch req.Text.Format.Name {
 		case "execution_choices":
 			out = message(map[string]any{"invited_responder": "Lolo", "choices": nil, "basis": "Direct request", "recipient": map[string]string{"kind": "asker"}})
+		case "action_scope":
+			out = message(map[string]string{"reason": "within_scope"})
 		case "irc_reply":
 			out = map[string]string{"type": "function_call", "name": "manage_notes", "call_id": "read-notes", "arguments": `{"action":"list","scope":"personal","channel":"","id":"","text":""}`}
+			for _, tool := range req.Tools {
+				if tool.Name == toolspec.Notes.Name {
+					_, target := tool.Parameters.Properties["target_nick"]
+					if target != owner {
+						t.Errorf("notes target advertised=%v for owner=%v", target, owner)
+					}
+				}
+			}
+			if owner {
+				out = map[string]string{"type": "function_call", "name": "manage_notes", "call_id": "read-notes", "arguments": `{"action":"list","scope":"personal","channel":"","id":"","text":"","target_nick":"NewRelay"}`}
+			}
 			for _, item := range req.Input {
 				if item.Type != "function_call_output" {
 					continue
@@ -69,17 +94,21 @@ func TestNotesBinaryChannelReplay(t *testing.T) {
 	buildFixtureWorker(t, source, api.URL, "")
 	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
 		const mask = "newrelay!u@fixture"
-		if _, err := s.g.DB.ChangeNote(t.Context(), "#bookclub", mask, "personal", "save", body, "earlier", 0); err != nil {
+		if _, err := s.g.DB.ChangeNote(t.Context(), "#bookclub", mask, "personal", "save", body, "earlier", 0, false); err != nil {
 			t.Fatal(err)
 		}
-		reply, calls := ask("NewRelay", "#fixture", "Lolo list all my notes")
-		if !slices.Contains(calls, toolspec.Notes.Name) || reply != "privmsg #fixture :newrelay: "+strings.ToLower(body) {
+		speaker, actor, question := "NewRelay", mask, "Lolo list all my notes"
+		if owner {
+			speaker, actor, question = "Tester", "tester!u@fixture", "Lolo list NewRelay's notes"
+		}
+		reply, calls := ask(speaker, "#fixture", question)
+		if !slices.Contains(calls, toolspec.Notes.Name) || reply != "privmsg #fixture :"+strings.ToLower(speaker+": "+body) {
 			t.Fatal(reply, calls)
 		}
-		result := modelChoice(t, s, "#fixture", mask, toolspec.TaskActivity.Name, map[string]string{"view": "inspect", "scope": "self", "query": "", "reference": "", "offset": ""})
+		result := modelChoice(t, s, "#fixture", actor, toolspec.TaskActivity.Name, map[string]string{"view": "inspect", "scope": "self", "query": "", "reference": "", "offset": ""})
 		log, ok := result.Data.(state.TaskActivity)
 		if !ok || log.Tools[toolspec.Notes.Name] != 1 || !slices.ContainsFunc(log.Events, func(e state.TaskEvent) bool {
-			return e.Tool == toolspec.Notes.Name && e.Kind == "tool_start" && e.Operation == "list"
+			return e.Tool == toolspec.Notes.Name && e.Kind == "tool_start" && e.Operation == "list" && e.OwnerTarget == owner
 		}) || !slices.ContainsFunc(log.Events, func(e state.TaskEvent) bool {
 			return e.Tool == toolspec.Notes.Name && e.Kind == "tool_result" && e.Status == "ok"
 		}) {

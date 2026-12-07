@@ -58,28 +58,30 @@ type Request struct {
 
 	TradingOrderTerms bool `json:"trading_order_terms,omitempty"`
 
-	HostActions      bool                 `json:"host_actions,omitempty"`
-	HostShell        bool                 `json:"host_shell,omitempty"`
-	BrowserPages     bool                 `json:"browser_pages,omitempty"`
-	ChannelContext   bool                 `json:"channel_context,omitempty"`
-	ResolveRecipient bool                 `json:"-"`
-	InspectionOnly   bool                 `json:"-"`
-	ResourceURLs     []string             `json:"-"` // Public sources and confirmed outputs available during this request.
-	HistoryPaging    bool                 `json:"history_paging,omitempty"`
-	Participation    bool                 `json:"participation,omitempty"` // Gateway understands terminal silent turns.
-	ModelDefault     *modelpolicy.Profile `json:"model_default,omitempty"`
-	OwnerBudget      bool                 `json:"owner_budget,omitempty"`
-	ReplyBytes       int                  `json:"reply_bytes,omitempty"`
-	Metered          bool                 `json:"metered,omitempty"`
-	Deadline         int64                `json:"deadline_ms,omitempty"`
-	ID               string               `json:"id"`
-	Bot              string               `json:"bot"`
-	Channel          string               `json:"channel"`
-	Ask              Line                 `json:"ask"`
-	Facts            Facts                `json:"facts"`
-	ToolAccess       *toolspec.Grants     `json:"tool_access,omitempty"`
-	Tools            bool                 `json:"tools,omitempty"`
-	History          []Line               `json:"history,omitempty"`
+	HostActions        bool                 `json:"host_actions,omitempty"`
+	HostShell          bool                 `json:"host_shell,omitempty"`
+	BrowserPages       bool                 `json:"browser_pages,omitempty"`
+	ChannelContext     bool                 `json:"channel_context,omitempty"`
+	ResolveRecipient   bool                 `json:"-"`
+	InspectionOnly     bool                 `json:"-"`
+	ResourceURLs       []string             `json:"-"` // Public sources and confirmed outputs available during this request.
+	HistoryPaging      bool                 `json:"history_paging,omitempty"`
+	Participation      bool                 `json:"participation,omitempty"` // Gateway understands terminal silent turns.
+	ModelDefault       *modelpolicy.Profile `json:"model_default,omitempty"`
+	ChannelAdminScopes bool                 `json:"channel_admin_scopes,omitempty"`
+	OwnerUserTargets   bool                 `json:"owner_user_targets,omitempty"`
+	OwnerBudget        bool                 `json:"owner_budget,omitempty"`
+	ReplyBytes         int                  `json:"reply_bytes,omitempty"`
+	Metered            bool                 `json:"metered,omitempty"`
+	Deadline           int64                `json:"deadline_ms,omitempty"`
+	ID                 string               `json:"id"`
+	Bot                string               `json:"bot"`
+	Channel            string               `json:"channel"`
+	Ask                Line                 `json:"ask"`
+	Facts              Facts                `json:"facts"`
+	ToolAccess         *toolspec.Grants     `json:"tool_access,omitempty"`
+	Tools              bool                 `json:"tools,omitempty"`
+	History            []Line               `json:"history,omitempty"`
 }
 
 // ReplyNick is for presentation only. Ask.Speaker is always the authenticated requester.

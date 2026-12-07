@@ -89,12 +89,14 @@ func (s *Store) FindTasks(ctx context.Context, channel, room, mask, current, sco
 }
 
 type TaskEvent struct {
-	At        time.Time `json:"at"`
-	Kind      string    `json:"event"`
-	Tool      string    `json:"tool,omitempty"`
-	Status    string    `json:"status,omitempty"`
-	Operation string    `json:"operation,omitempty"`
-	Reason    string    `json:"reason,omitempty"`
+	At          time.Time `json:"at"`
+	Kind        string    `json:"event"`
+	Tool        string    `json:"tool,omitempty"`
+	Status      string    `json:"status,omitempty"`
+	RoleScope   string    `json:"role_scope,omitempty"`
+	OwnerTarget bool      `json:"owner_target,omitempty"`
+	Operation   string    `json:"operation,omitempty"`
+	Reason      string    `json:"reason,omitempty"`
 }
 
 type TaskGame struct {
@@ -231,7 +233,7 @@ func (s *Store) TaskLog(ctx context.Context, task TaskRef, channel string, offse
 		}
 		e.At, e.Kind, e.Status = time.UnixMilli(at).UTC(), strings.TrimPrefix(e.Kind, "ai."), diagnosticStatus(outcome)
 		switch e.Kind {
-		case "tool_start", "tool_result", "authorization", "trade":
+		case "tool_start", "tool_result", "authorization", "trade", "published":
 			if d, ok := toolspec.Find(tool); ok {
 				e.Tool = d.Name
 			} else if label == "Tool request declined" {
@@ -242,8 +244,19 @@ func (s *Store) TaskLog(ctx context.Context, task TaskRef, channel string, offse
 				e.Tool = diagnosticTool(label)
 			}
 		}
-		if e.Kind == "tool_start" && (e.Tool == toolspec.Notes.Name || e.Tool == toolspec.ChannelRules.Name || e.Tool == toolspec.FeedWatches.Name || e.Tool == toolspec.MarketData.Name || e.Tool == toolspec.TradingGame.Name) {
+		if e.Kind == "tool_start" && e.Tool == toolspec.RoleChange.Name {
+			_, scope, _ := strings.Cut(reason, " role_scope=")
+			switch scope {
+			case "channel", "only_channel", "network":
+				e.RoleScope = scope
+			}
+		}
+		if e.Kind == "tool_start" && toolspec.UserTarget(e.Tool) {
+			e.OwnerTarget = strings.HasSuffix(reason, " owner_target=true")
+		}
+		if e.Kind == "tool_start" && (toolspec.UserTarget(e.Tool) || e.Tool == toolspec.Files.Name || e.Tool == toolspec.ChannelRules.Name || e.Tool == toolspec.FeedWatches.Name || e.Tool == toolspec.MarketData.Name) {
 			_, op, _ := strings.Cut(reason, " operation=")
+			op, _, _ = strings.Cut(op, " ")
 			spec, _ := toolspec.Find(e.Tool)
 			for _, allowed := range spec.Operations {
 				if op == allowed.Name {

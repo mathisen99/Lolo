@@ -8,10 +8,11 @@ import (
 	v1 "lolo.local/contracts/v1"
 )
 
-func (s *session) requestStatus(q *question, now time.Time) v1.ToolResult {
+func (s *session) requestStatus(j toolJob, now time.Time) v1.ToolResult {
+	q := j.q
 	result := s.botStatus(now)
 	recent := []map[string]any{}
-	rows, e := s.g.DB.Query(`SELECT b.id,b.at,EXISTS(SELECT 1 FROM events WHERE request_id=b.id AND name='ai.reply'),EXISTS(SELECT 1 FROM events WHERE request_id=b.id AND name='ai.echo'),coalesce((SELECT url FROM page_receipts WHERE build=b.id LIMIT 1),(SELECT url FROM revision_receipts WHERE build=b.id),''),coalesce((SELECT group_concat(url,' ') FROM artifact_receipts WHERE build=b.id AND network=b.network),'') FROM billing_requests b WHERE b.network=? AND b.person=? AND b.channel=? AND b.id!=? ORDER BY b.at DESC LIMIT 5`, s.g.DB.Network, s.g.DB.MemoryPerson("billing", q.mask), q.request.Channel, q.request.ID)
+	rows, e := s.g.DB.Query(`SELECT b.id,b.at,EXISTS(SELECT 1 FROM events WHERE request_id=b.id AND name='ai.reply'),EXISTS(SELECT 1 FROM events WHERE request_id=b.id AND name='ai.echo'),coalesce((SELECT url FROM page_receipts WHERE build=b.id LIMIT 1),(SELECT url FROM revision_receipts WHERE build=b.id),''),coalesce((SELECT group_concat(url,' ') FROM artifact_receipts WHERE build=b.id AND network=b.network),'') FROM billing_requests b WHERE b.network=? AND b.person=? AND b.channel=? AND b.id!=? ORDER BY b.at DESC LIMIT 5`, s.g.DB.Network, s.g.DB.MemoryPerson("billing", j.subject().mask), q.request.Channel, q.request.ID)
 	if e != nil {
 		return actionError(e)
 	}

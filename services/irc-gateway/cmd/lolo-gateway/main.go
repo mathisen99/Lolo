@@ -18,6 +18,7 @@ import (
 	"lolo.local/irc-gateway/internal/control"
 	"lolo.local/irc-gateway/internal/irc"
 	"lolo.local/irc-gateway/internal/state"
+	"lolo.local/irc-gateway/internal/trading"
 	"lolo.local/irc-gateway/internal/workerclient"
 )
 
@@ -45,7 +46,8 @@ func run(args []string) error {
 	if len(args) > 0 && args[0] == "trace" {
 		return trace(dir, args[1:])
 	}
-	if len(args) > 0 && (len(args) != 3 || args[0] != "owner" || (args[1] != "rebind" && args[1] != "claim")) {
+	wallet := len(args) >= 2 && args[0] == "wallet" && args[1] == "recover"
+	if len(args) > 0 && !wallet && (len(args) != 3 || args[0] != "owner" || (args[1] != "rebind" && args[1] != "claim")) {
 		return errors.New("usage: lolo-gateway [trace ... | owner claim|rebind 'nick!ident@host']")
 	}
 	cfg, err := irc.ConfigFromEnv()
@@ -64,6 +66,9 @@ func run(args []string) error {
 		return err
 	}
 	defer db.Close()
+	if wallet {
+		return trading.RecoverWallet(context.Background(), db, args[2:], os.Stdout)
+	}
 	if len(args) > 0 {
 		mapping, err := db.CaseMapping()
 		if err != nil {

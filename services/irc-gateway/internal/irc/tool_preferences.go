@@ -29,6 +29,16 @@ func (s *session) preferenceTarget(q *question, nick string) (scope, mask string
 	if key == s.fold(q.nick) {
 		return "self", q.mask
 	}
+	if q.request.OwnerUserTargets {
+		role, err := s.g.DB.Role(q.mask)
+		if err == nil && role == "owner" {
+			target, _ := s.ownerTarget(q, nick)
+			if target.mask != "" {
+				q.usedOwnerTarget = true
+			}
+			return "others", target.mask
+		}
+	}
 	m, _ := s.resolve(nick)
 	return "others", m
 }

@@ -187,11 +187,23 @@ A stock entry, exit or stop change uses a trade on the specified listing strictl
 
 **Crypto lookups and regular positions** use gateway observations of Live Coin Watch's USD data. A quote can include market cap, rank, volume, and changes. Search also supports Nordic listings and cryptocurrency symbols beyond the playable catalog. Open positions and stakes survive gateway restarts. [Live Coin Watch](https://www.livecoinwatch.com)
 
+Your wallet follows your verified IRC account within the channel. Guests use their full IRC identity.
+
 **Public scoreboard.** Ask Lolo for the trading scoreboard to get the shared Botbin link. Anyone can watch without joining. Choose a network and channel to see that league’s weekly gains, all-time wealth, previous week’s scores, pending and open trades, and the 30 latest settlements. The biggest win and loss use net play dollars earned or lost on one completed trade over the life of the league. Refunded, cancelled and administrative exits are excluded from records and win rates. Player nicknames and game statistics are public in participating networks. The board checks for updates every 30 seconds.
 
 Your cash and open positions carry over from week to week in the same channel. The **all-time leaderboard** ranks players by total wealth, including the marked value of open positions. Each channel has its own accounts and standings.
 
 The **weekly crown** goes to the player with the largest gain in play dollars during the week. Lolo compares the current marked portfolio with its value at the start of the week, or $10,000 for a first-time player. Players qualify by placing or carrying a position. Tied leaders share the crown. Each Monday at midnight in Europe/Mariehamn the final scores are recorded using the latest available marks. An account with exactly zero cash and no open positions receives $10,000 for the new week. The refill counts as opening capital and earns no points.
+
+### Recovering a paper wallet
+
+Verify the player's network account using server WHOIS and identify the original wallet ID in the instance's `paper_accounts` table. Compare its orders with the scoreboard. Stop that instance's gateway and run the local command with its usual network and state directory. To preview a recovery on a test network, for example:
+
+```sh
+lolo-gateway wallet recover --room '#example' --account Player --keep 12 --retire 15
+```
+
+Add `--apply` to commit the checked recovery, then start the gateway. Omit `--retire` when only the original wallet exists. Retirement requires an untouched starting balance, a matching legacy nick and ident, and no orders, receipts, pending notices or completed scoring history. A repeated recovery reports that it has already been applied. The binding is scoped to the trading game and the channel. IRC owner and admin roles use the full network identity.
 
 ## Reminders
 
@@ -322,14 +334,18 @@ Package installs put `lolo-gateway` on your PATH. In this section, replace `./bi
 
 The worker builds the model’s instruction prompt from the same definitions it uses to advertise tools for that turn. The model sees each available tool’s purpose and permitted operations and chooses from them in context. For a change to channel membership, identity roles or permissions, a separate model call checks that the verified speaker requested the proposed action. The gateway checks the current role and resolves the identity again before execution. IRC membership changes report the actual server acknowledgement or rejection when available.
 
+Only the verified owner can grant or remove admin rights. “Lolo, make Mira an admin for this channel” grants access here. The owner can also name a channel. “Lolo, restrict Mira’s admin rights to this channel only” replaces any network-wide or other channel admin grants on this IRC network. “Lolo, remove Mira as admin in this channel” revokes just this grant. For access across the IRC network, explicitly ask for network-wide admin.
+
+Channel admins can set reply rules, moderate shared notes, manage watches and review or publish pages in their assigned channel, subject to the configured tool permissions. Network roles, ignores, other users’ preferences and bot membership are managed separately. Each channel grant follows the verified full IRC identity and survives restarts.
+
 | Example channel mention | Default access | Effect |
 | --- | --- | --- |
-| `Lolo, join #channel` or `Lolo, leave this channel` | Admin or owner | Update saved membership and send the IRC request. |
-| `Lolo, make Mira an admin` | Owner | Grant admin status to a verified user. |
-| `Lolo, mark Mira ignored` | Admin or owner | Ignore an ordinary user. Only the owner can change an admin’s role. |
-| `Lolo, ExampleNick is a bot` | Admin or owner | Ignore that current member’s verified identity across channels. Use `Lolo, mark ExampleNick normal` to undo it. |
-| `Lolo, who is on the ignore list?` | Admin or owner | Read saved nicknames for this network, including offline entries. |
-| `Lolo, remove user Mira` | Admin or owner | Remove a role assignment with the same identity checks. |
+| `Lolo, join #channel` or `Lolo, leave this channel` | Network admin or owner | Update saved membership and send the IRC request. |
+| `Lolo, make Mira an admin for this channel` | Owner | Let Mira moderate this room using her verified IRC identity. |
+| `Lolo, mark Mira ignored` | Network admin or owner | Ignore an ordinary user. Only the owner can change an admin’s role. |
+| `Lolo, ExampleNick is a bot` | Network admin or owner | Ignore that current member’s verified identity across channels. Use `Lolo, mark ExampleNick normal` to undo it. |
+| `Lolo, who is on the ignore list?` | Network admin or owner | Read saved nicknames for this network, including offline entries. |
+| `Lolo, remove user Mira` | Network admin or owner | Remove a role assignment with the same identity checks. |
 | `Lolo, show tool permissions` | Owner | List the current tool and operation rules. |
 | `Lolo, make rendered page reads admin-only` | Owner | Set a minimum role. Use `normal`, `admin`, `owner`, `off`, or `default` with any rule from the list. |
 
@@ -342,6 +358,12 @@ To recover from an owner nick or cloak change, stop the gateway and run the foll
 ```sh
 ./bin/lolo-gateway owner rebind 'YourNick!ident@your.cloak'
 ```
+
+### Managing another user’s records as owner
+
+The verified owner can name the user whose records to read or change. For example, “Lolo, list Mira’s notes”, “Lolo, forget note 12 for Mira”, “Lolo, cancel Mira’s reminder 7”, or “Lolo, open a $100 BTC long for Mira”. Paper trades use Mira’s bankroll in the current channel. Reminder recipients can be named separately. The owner can also inspect a user’s archived messages, previous requests, page or game status, usage and model grants, and change their reply preferences. Replies appear in the channel where the owner asks.
+
+Lolo checks the owner’s full identity on the current network. It resolves a target by live identity, exact identity supplied by the owner, or a unique previously observed identity for an offline nick. When several offline identities match, specify the exact identity. Personal note IDs can be managed across channels on this network. Archived IRC messages support recall.
 
 ## Tool permissions by feature
 
@@ -397,7 +419,7 @@ For a template instance, substitute its actual socket, for example `$XDG_RUNTIME
 
 ## Spending
 
-Ask Lolo in a channel, for example “What did my last question cost?” or “Show my token usage this month.” The owner can also ask for a network-wide breakdown or a currently visible user's spending. The gateway resolves nick and hostmask and applies the same identity across channels. Dates follow Europe/Mariehamn. Each report excludes its own request.
+Ask Lolo in a channel, for example “What did my last question cost?” or “Show my token usage this month.” The owner can also ask for a network-wide breakdown or a known user's spending. The gateway resolves nick and hostmask and applies the same identity across channels. Dates follow Europe/Mariehamn. Each report excludes its own request.
 
 SQLite stores a receipt for each provider operation, including progress messages, model rounds, attachment analysis, image edits and SVG authoring. The dashboard streams the list-price cost per operation. Reports show known USD, unpriced or unresolved activity, and when tracking began. Prices are versioned at settlement in integer nanodollars. Cash invoices may include account adjustments. Search uses the provider's billable request counter. [OpenAI pricing](https://developers.openai.com/api/docs/pricing) · [Prompt cache accounting](https://developers.openai.com/api/docs/guides/prompt-caching) · [Image and SVG pricing](https://developers.openai.com/api/docs/guides/image-generation)
 

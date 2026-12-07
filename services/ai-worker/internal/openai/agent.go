@@ -34,6 +34,7 @@ type call struct {
 	args     json.RawMessage
 }
 type outcome struct {
+	fileHandle string
 	screenshot string
 	math       mathEvidence
 	result     v1.ToolResult
@@ -214,7 +215,7 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 				askedForEvidence = true
 				continue
 			}
-			readAnswer(&reply, resp, sources, attachment.AvailableLinks(q)...)
+			readAnswer(&reply, resp, sources, requestFiles(ctx), attachment.AvailableLinks(q)...)
 			if reply.Failure == "citation_unverified" && !revisingSources && ctx.Err() == nil {
 				for _, item := range resp.Output {
 					p.Input.OfInputItemList = append(p.Input.OfInputItemList, param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(item.RawJSON())))
@@ -286,6 +287,9 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 		}
 		for i, r := range results {
 			addUsage(&reply.Usage, r.usage)
+			if r.fileHandle != "" && r.result.Status == "ok" {
+				r.result.Data = files.Confirm(r.fileHandle, r.detail)
+			}
 			recordToolContext(&q, calls[i].name, r, sources)
 			if g.run != nil && g.run.depth > 0 && r.result.Status == "ok" {
 				g.run.observe(calls[i], r)

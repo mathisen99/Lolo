@@ -75,7 +75,7 @@ func (s *session) resumePages(now time.Time) {
 			pending = append(pending, p)
 			continue
 		}
-		role, err := s.g.DB.Role(p.Approver)
+		role, err := s.g.DB.ChannelRole(p.Approver, p.Room)
 		policy, e := s.g.DB.ToolPolicy()
 		if err != nil || e != nil || !policy.Allows(role, pageAction(p), "") || !policy.Allows(role, toolspec.PageReview.Name, "") {
 			pending = append(pending, p)

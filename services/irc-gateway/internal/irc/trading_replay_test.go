@@ -28,17 +28,26 @@ func tradeFields(d toolspec.Definition, values map[string]string) map[string]str
 }
 
 func TestTradingBinaryChannelReplay(t *testing.T) {
-	source := os.Getenv("LOLO_REPLAY_TRADING_WORKER_SOURCE")
+	replayTrading(t, os.Getenv("LOLO_REPLAY_TRADING_WORKER_SOURCE"), false)
+}
+
+func TestOwnerTradingBinaryChannelReplay(t *testing.T) {
+	replayTrading(t, os.Getenv("LOLO_REPLAY_OWNER_WORKER_SOURCE"), true)
+}
+
+func replayTrading(t *testing.T, source string, ownerTarget bool) {
+	t.Helper()
 	if source == "" {
 		t.Skip("requires local worker source for isolated binary replay")
 	}
 	market, game := toolspec.MarketData, toolspec.TradingGame
-	steps := []struct {
+	type stepCase struct {
 		ask      string
 		tool     toolspec.Definition
 		args     map[string]string
 		evidence string
-	}{
+	}
+	steps := []stepCase{
 		{"Lolo, how much did Nokia last trade for in Helsinki?", market, map[string]string{"action": "quote", "assets": "Nokia"}, "exchange_time"},
 		{"Lolo, put 250 of my play dollars on Nokia going down for two hours. Get me out if it rises 3%.", game, map[string]string{"action": "open", "asset": "Nokia", "stake": "250", "side": "short", "duration": "2h", "stop": "3%"}, "9750.00"},
 		{"Lolo, what tools did you use for that position?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, "recorded_tool_starts"},
@@ -53,6 +62,12 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 		{"Lolo, how did you get that scoreboard link?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, `"operation":"scoreboard"`},
 		{"Lolo, put another dollar on BTC going down.", game, map[string]string{"action": "bet", "asset": "BTC", "stake": "1", "side": "down"}, "retry_at"},
 		{"Lolo, what happened to that last bet request?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, "game_order_rate_limit"},
+	}
+	if ownerTarget {
+		steps = []stepCase{
+			{"Lolo, open a $25 BTC long for Quinn", game, map[string]string{"action": "open", "asset": "BTC", "side": "long", "stake": "25", "target_nick": "Quinn"}, "9975.00"},
+			{"Lolo, what did you do for Quinn?", toolspec.TaskActivity, map[string]string{"view": "inspect", "scope": "self"}, `"owner_target":true`},
+		}
 	}
 	var step, round atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +138,10 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 	defer api.Close()
 	buildFixtureWorker(t, source, api.URL, "")
 	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "BROWSERBASE_API_KEY=", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
+		s.enabled["account-tag"] = true
+		if err := s.g.DB.Observe("quinn!u@fixture"); err != nil {
+			t.Fatal(err)
+		}
 		s.g.Config.CryptoKey = "fixture"
 		s.g.Config.TradingNetwork = "Rizon"
 		s.g.tradingURL.Store("https://botbin.net/trading/0123456789abcdef01234567")
@@ -138,7 +157,7 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 			}
 			if st.evidence == "retry_at" {
 				for i := range 5 {
-					r, err := s.g.marketService().Trade(t.Context(), "#fixture", "newrelay!u@fixture", nick, fmt.Sprintf("prior-%d", i), st.args, time.Now(), true)
+					r, err := s.g.marketService().Trade(t.Context(), "#fixture", trading.Player{Mask: "newrelay!u@fixture", Nick: nick}, fmt.Sprintf("prior-%d", i), st.args, time.Now(), true)
 					if err != nil || r.Status != "ok" {
 						t.Fatal(r, err)
 					}
@@ -148,8 +167,11 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 			if !strings.Contains(answer, "receipt verified") || !slices.Contains(calls, st.tool.Name) {
 				t.Fatal(answer, calls)
 			}
-			if (idx == 1) != strings.Contains(answer, "$10,000") {
+			if (!ownerTarget && idx == 1 || st.args["target_nick"] == "Quinn") != strings.Contains(answer, "$10,000") {
 				t.Fatal("first-action receipt", idx, answer)
+			}
+			if st.args["target_nick"] == "Quinn" && !strings.Contains(answer, "quinn's paper league account") {
+				t.Fatal(answer)
 			}
 			if st.args["leverage"] == "3" && (strings.Count(answer, "33.33% drop") != 1 || !strings.Contains(answer, "$8505.00 stake")) {
 				t.Fatal("missing or repeated leveraged order receipt", answer)
@@ -169,13 +191,13 @@ func TestTradingBinaryChannelReplay(t *testing.T) {
 			if st.args["leverage"] == "3" && strings.Count(answer, trading.CryptoSource) != 1 {
 				t.Fatal("omitted crypto feed not restored", answer)
 			}
-			if idx == 0 {
+			if !ownerTarget && idx == 0 {
 				var n int
 				if e := s.g.DB.QueryRow("SELECT count(*) FROM paper_members").Scan(&n); e != nil || n != 0 {
 					t.Fatal("market lookup enrolled someone", e, n)
 				}
 			}
-			if idx == 0 && !strings.Contains(answer, trading.StockSource) {
+			if !ownerTarget && idx == 0 && !strings.Contains(answer, trading.StockSource) {
 				t.Fatal("citation missing in IRC answer", answer)
 			}
 		}

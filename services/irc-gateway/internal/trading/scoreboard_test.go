@@ -17,7 +17,7 @@ func TestPublicScoreboardRanksReturnsAndRoomPrivacy(t *testing.T) {
 	f.applyAt(monday.Add(time.Second), "NVDA", 100)
 	f.applyAt(monday.Add(61*time.Second), "NVDA", 110)
 	f.success("pending", "Bull", "open", "asset", "Nokia", "side", "short", "stake", "75")
-	if _, err := f.Trade(t.Context(), "#other", "private!user@host", "Bull", "hidden-request-id", map[string]string{"action": "open", "asset": "AAPL", "side": "long", "stake": "100"}, f.nowAt, true); err != nil {
+	if _, err := f.Trade(t.Context(), "#other", Player{Mask: "private!user@host", Nick: "Bull"}, "hidden-request-id", map[string]string{"action": "open", "asset": "AAPL", "side": "long", "stake": "100"}, f.nowAt, true); err != nil {
 		t.Fatal(err)
 	}
 	reader, err := state.Reader(f.DB.Dir)

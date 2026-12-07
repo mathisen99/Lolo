@@ -25,7 +25,7 @@ func (s *session) cap(e *girc.Event) error {
 			return nil
 		}
 		var wants []string
-		for _, k := range []string{"multi-prefix", "userhost-in-names", "chghost", "batch", "server-time", "message-tags", "echo-message"} {
+		for _, k := range []string{"multi-prefix", "userhost-in-names", "chghost", "batch", "server-time", "account-tag", "message-tags", "echo-message"} {
 			if _, ok := s.caps[k]; ok {
 				wants = append(wants, k)
 			}

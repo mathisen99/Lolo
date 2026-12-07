@@ -36,7 +36,7 @@ func (f *fixture) act(request, who, op string, fields ...string) map[string]any 
 	for i := 0; i < len(fields); i += 2 {
 		args[fields[i]] = fields[i+1]
 	}
-	r, err := f.Trade(f.t.Context(), "#room", who, who, request, args, f.nowAt, true)
+	r, err := f.Trade(f.t.Context(), "#room", Player{Mask: who, Nick: who}, request, args, f.nowAt, true)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestWeeklyLeagueAndIdentity(t *testing.T) {
 	if r := f.act("x", "B", "close", "id", "1"); r["status"] != "game_position_unavailable" {
 		t.Fatal(r)
 	}
-	r, e := f.Trade(t.Context(), "#other", "A", "A", "x", map[string]string{"action": "portfolio"}, monday, true)
+	r, e := f.Trade(t.Context(), "#other", Player{Mask: "A", Nick: "A"}, "x", map[string]string{"action": "portfolio"}, monday, true)
 	if e != nil || r.Status != "ok" || r.Data.(map[string]any)["new_player"] != true {
 		t.Fatal(r, e)
 	}
@@ -245,7 +245,7 @@ func TestConcurrentReservationsAndBankruptcy(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r, err := f.Trade(t.Context(), "#room", "A", "A", fmt.Sprint(n), map[string]string{"action": "open", "asset": "BTC", "stake": "10000", "side": "short"}, monday, true)
+			r, err := f.Trade(t.Context(), "#room", Player{Mask: "A", Nick: "A"}, fmt.Sprint(n), map[string]string{"action": "open", "asset": "BTC", "stake": "10000", "side": "short"}, monday, true)
 			if err != nil {
 				t.Error(err)
 			}
@@ -282,7 +282,7 @@ func TestFirstGameActionAndReadOnlyInspection(t *testing.T) {
 	f := gameFixture(t)
 	for _, op := range []string{"rules", "portfolio", "standings", "history"} {
 		view := map[string]string{"action": op}
-		if _, err := f.Trade(t.Context(), "#room", op, op, "inspect", view, monday, false); err != nil {
+		if _, err := f.Trade(t.Context(), "#room", Player{Mask: op, Nick: op}, "inspect", view, monday, false); err != nil {
 			t.Fatal(err)
 		}
 		r := f.success("first", op, op)

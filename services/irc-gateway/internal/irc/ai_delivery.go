@@ -147,6 +147,10 @@ func (s *session) formatDelivery(q *question, answer, summary string) []string {
 	if q.newTrader {
 		receipts = append(receipts, receipt{"Your paper league account starts with $10,000 in play money.", "$10,000"})
 	}
+	for _, player := range q.newTraderNicks {
+		line := player + "'s paper league account starts with $10,000 in play money."
+		receipts = append(receipts, receipt{line, line})
+	}
 	if answer != "" || summary != "" {
 		for _, link := range q.marketCredits {
 			receipts = append(receipts, receipt{link, link})

@@ -63,6 +63,11 @@ func (g *Generator) runFunction(ctx context.Context, q v1.Request, c call, round
 			args["target"] = new(string)
 		}
 	}
+	if _, supported := spec.Fields["target_nick"]; supported {
+		if _, supplied := args["target_nick"]; !supplied {
+			args["target_nick"] = new(string)
+		}
+	}
 	if len(args) != len(spec.Fields) {
 		return out
 	}

@@ -54,7 +54,7 @@ func TestLiveMarketRound(t *testing.T) {
 	}
 	t.Logf("%s %s %s at %s", stock.Asset, stock.Price, stock.Currency, stock.At)
 	a := map[string]string{"action": "bet", "asset": "BTC", "side": "up", "stake": "50", "duration": "1m"}
-	r, e = s.Trade(ctx, "#test", "player", "Player", "first-bet", a, time.Now(), true)
+	r, e = s.Trade(ctx, "#test", Player{Mask: "player", Nick: "Player"}, "first-bet", a, time.Now(), true)
 	if e != nil || r.Status != "ok" || r.Data.(map[string]any)["new_player"] != true {
 		t.Fatalf("first bet: %s %v", r.Status, e)
 	}
@@ -94,7 +94,7 @@ func TestLiveQuickRounds(t *testing.T) {
 		{"action": "bet", "asset": "BTC", "side": "up", "stake": "100"},
 		{"action": "bet", "asset": "ETH", "side": "down", "stake": "200", "duration": "5m"},
 	} {
-		r, err := s.Trade(ctx, "#test", "player", "Player", a["asset"], a, start, true)
+		r, err := s.Trade(ctx, "#test", Player{Mask: "player", Nick: "Player"}, a["asset"], a, start, true)
 		if err != nil || r.Status != "ok" {
 			t.Fatal("acceptance", a["asset"], r.Status, err)
 		}

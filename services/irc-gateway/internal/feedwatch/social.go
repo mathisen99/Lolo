@@ -26,7 +26,7 @@ func (p *Poller) socialSourceLimit(ctx context.Context, source string) (int, err
 		if w.Paused {
 			continue
 		}
-		role, err := p.DB.Role(w.Owner)
+		role, err := p.DB.ChannelRole(w.Owner, w.Room)
 		if err != nil {
 			return 0, err
 		}

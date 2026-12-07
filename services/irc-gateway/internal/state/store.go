@@ -216,7 +216,7 @@ PRAGMA user_version=2;`); err != nil {
 			return err
 		}
 	}
-	if _, err = tx.Exec(exchangeSchema + pageRequestSchema + requestEventIndex + caseMappingSchema + reminderSchema + schedulesSchema + noteSchema + channelRulesSchema + revisionSchema + answerSourcesSchema + gameJobSchema + taskMessageSchema + feedSchema + newsSchema + tradingSchema); err != nil {
+	if _, err = tx.Exec(exchangeSchema + pageRequestSchema + requestEventIndex + caseMappingSchema + reminderSchema + schedulesSchema + noteSchema + channelAdminsSchema + channelRulesSchema + revisionSchema + answerSourcesSchema + gameJobSchema + taskMessageSchema + feedSchema + newsSchema + tradingSchema); err != nil {
 		return err
 	}
 	if err = tx.QueryRow("SELECT secret FROM memory_key WHERE id=1").Scan(&s.memoryKey); err != nil {

@@ -17,7 +17,7 @@ func (s *session) deliverTrades(ctx context.Context, now time.Time) error {
 		if !s.allowsChannel(room) || s.members[room][s.fold(s.nick)] == "" {
 			continue
 		}
-		rows, e := s.g.DB.QueryContext(ctx, "SELECT id,person,operation,body FROM paper_notices WHERE network=? AND room=? ORDER BY id LIMIT 6", s.g.DB.Network, room)
+		rows, e := s.g.DB.QueryContext(ctx, "SELECT n.id,coalesce(b.live_mask,n.person),n.operation,n.body FROM paper_notices n LEFT JOIN paper_identities b USING(network,room,person) WHERE n.network=? AND n.room=? ORDER BY n.id LIMIT 6", s.g.DB.Network, room)
 		if e != nil {
 			return e
 		}

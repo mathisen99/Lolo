@@ -102,7 +102,7 @@ func TestLiveSharedNoteAfterIncompleteHistory(t *testing.T) {
 		if err := s.g.DB.Remember(room, "tester", "", at, line); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.g.DB.ChangeNote(t.Context(), room, author, "channel", "save", "Lantern: confirmed at Copper Loft. The lift at the first venue is being replaced.", "booking-confirmation", 0); err != nil {
+		if _, err := s.g.DB.ChangeNote(t.Context(), room, author, "channel", "save", "Lantern: confirmed at Copper Loft. The lift at the first venue is being replaced.", "booking-confirmation", 0, false); err != nil {
 			t.Fatal(err)
 		}
 		reply, calls := ask("NewRelay", room, "Lolo where did the lantern meetup end up and why did it move?")

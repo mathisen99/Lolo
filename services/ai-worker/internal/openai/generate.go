@@ -132,7 +132,7 @@ func (g *Generator) generate(ctx context.Context, q v1.Request, profile modelpol
 		if q.Tools && resp.Status == "completed" && round < 2 && g.toolOutputs(ctx, q, &params, resp, &used, round+1) {
 			continue
 		}
-		readAnswer(&reply, resp, nil)
+		readAnswer(&reply, resp, nil, nil)
 		return reply
 	}
 	reply.Failure = "incomplete_answer"

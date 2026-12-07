@@ -34,7 +34,7 @@ func (g *Generator) explainVerificationGap(ctx context.Context, q v1.Request, re
 		return unverifiedMath(reply)
 	}
 	reply.Failure = ""
-	readAnswer(&reply, resp, sources, attachment.AvailableLinks(q)...)
+	readAnswer(&reply, resp, sources, requestFiles(ctx), attachment.AvailableLinks(q)...)
 	if reply.Failure != "" {
 		return unverifiedMath(reply)
 	}
@@ -57,7 +57,7 @@ func (g *Generator) compactFinal(ctx context.Context, q v1.Request, reply v1.Rep
 		return reply
 	}
 	compact := reply
-	readAnswer(&compact, resp, sources, attachment.AvailableLinks(q)...)
+	readAnswer(&compact, resp, sources, requestFiles(ctx), attachment.AvailableLinks(q)...)
 	if needsEvidence, supported := evidence.mathDraft(resp); compact.Failure == "" && (!needsEvidence || supported) && len(ircformat.Lines(q.ReplyNick(), compact.Answer, q.ReplyBytes)) > 0 {
 		return compact
 	}

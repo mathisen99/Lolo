@@ -47,7 +47,7 @@ func (s *session) gameTask(j toolJob, requested string) v1.ToolResult {
 			return v1.ToolResult{Status: "invalid_task_number"}
 		}
 	}
-	task, err := s.g.DB.GameStatus(j.ctx, number, q.key, q.mask)
+	task, err := s.g.DB.GameStatus(j.ctx, number, q.key, j.subject().mask)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v1.ToolResult{Status: "game_task_not_found"}
 	}
