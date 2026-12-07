@@ -40,7 +40,7 @@ func TestChannelAdminIsolationAndRevocation(t *testing.T) {
 	expect(modelChoice(t, s, "#room", owner.mask, toolspec.RoleChange.Name, map[string]string{"role": "normal", "nick": "Player"}), "role_scope_required")
 	check(s.g.DB, "#room", toolspec.ChannelAdmin)
 	check(s.g.DB, "#other", "normal")
-	reopened, err := state.Open(s.g.DB.Dir, s.g.DB.Network, "reopen")
+	reopened, err := state.Open(s.g.DB.Dir, s.g.DB.Network, "reopen", owner.key)
 	if err != nil {
 		t.Fatal(err)
 	}
