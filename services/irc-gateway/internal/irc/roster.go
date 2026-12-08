@@ -87,9 +87,6 @@ func (s *session) roster(e *girc.Event) error {
 			s.members[key] = map[string]string{}
 			s.info[key] = &channelInfo{}
 			s.logChannel(p[0], "INFO", "channel.joined", "Joined "+p[0])
-			if s.marketEnabled(key) {
-				s.logChannel(p[0], "INFO", "market.ready", "Listening for the pinned market bulletin source")
-			}
 			if !s.channelResult(p[0], true, true, "Joined "+p[0]+".") {
 				return nil
 			}

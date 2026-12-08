@@ -4,7 +4,7 @@
 
 Lolo is an AI bot for IRC that you can run yourself. If someone posted a link yesterday and you can’t remember who, ask Lolo. It can find the link in your channel’s history, read the page and answer questions about it. You can keep asking follow-up questions. If Lolo skips a public mention during a flood or rapid reply loop, you can ask why. [Automatic reply protection](docs/operator-guide.md#automatic-reply-protection)
 
-**Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.1.0 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
+**Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.1.1 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
 
 I also built a private publishing API on Botbin for interactive pages and revisions, playable Scrimshaw scores and browser games. If you want any of those, ask me for a publisher key for your Botbin account and tell me which features you want. Use it as `BOTBIN_PAGE_KEY` alongside the upload token from that same account. You can leave it blank for chat and ordinary uploads. [Botbin’s Lolo setup](https://botbin.net/how-to-use#lolo-publishing)
 
@@ -25,7 +25,7 @@ What you can ask for depends on which services are connected and what your IRC r
 
 - [**Chat**](docs/operator-guide.md#conversation-and-memory). Ask what you missed, count mentions of a topic or have Lolo answer someone else’s question. After you tag Lolo, it waits 1.5 seconds for a correction or pasted lines from you in the same channel. It remembers your reply preferences. It can check the roster, topic, WHOIS, bot owner or time in another city. The owner can grant admin rights for a single channel, where that admin can set standing reply rules. [Channel rules](docs/operator-guide.md#channel-rules)
 - [**Reminders and notes**](docs/operator-guide.md#reminders). Remind yourself or a friend at a set time, on a schedule or on their next join. Move or cancel a reminder, keep personal notes or share bookmarks the channel can look up later.
-- [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Admins can follow topics or public accounts on X and Bluesky. In Rizon’s `#robots`, Lolo can follow stylometer’s market reports with one line of ticker names, percentage moves and counts.
+- [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Admins can follow topics or public accounts on X and Bluesky.
 - **Market prices and paper trading.** Ask for a quote, go long or short with a stop loss, or play a one-minute crypto round. Your first game action opens a persistent $10,000 account for that channel. Weekly standings rank gains and all-time standings rank total wealth. [Rules and playable assets](docs/operator-guide.md#paper-trading-and-market-prices)
 
 ### Looking things up
@@ -48,7 +48,7 @@ After a disconnect, Lolo reconnects, reclaims its nick and rejoins its channels.
 
 ## Run your own
 
-Prebuilt packages are available for **Arch Linux, Debian and Ubuntu**. [Download Lolo 8.1.0](https://github.com/mathisen99/Lolo/releases/tag/v8.1.0) · [Install and run it](docs/linux-packages.md) · [Other optional integrations](docs/operator-guide.md#keys-and-logins-for-optional-features)
+Prebuilt packages are available for **Arch Linux, Debian and Ubuntu**. [Download Lolo 8.1.1](https://github.com/mathisen99/Lolo/releases/tag/v8.1.1) · [Install and run it](docs/linux-packages.md) · [Other optional integrations](docs/operator-guide.md#keys-and-logins-for-optional-features)
 
 To build from source on Linux, use Go 1.27.4 or newer. On first startup, provide a channel you operate in `IRC_INITIAL_CHANNEL` or restrict the gateway to one room with `IRC_ONLY_CHANNEL`. The worker requires `OPENAI_API_KEY` and `BOTBIN_TOKEN`. [Source quick start](docs/operator-guide.md#quick-start)
 
@@ -97,7 +97,6 @@ The pinned OpenAI Go client also honors SDK-level organization and project setti
 | `LOLO_FEED_DAILY_INPUT`, `LOLO_FEED_DAILY_OUTPUT` | Gateway background news classification allowance per network and UTC day. Defaults to 20,000 input and 2,000 output tokens. Zero in either permits local matching only. |
 | `LOLO_NEWS_EMBED_TOKENS` | Combined archive query and indexing input allowance per network and UTC day, default 16,000. Zero selects keyword-only retrieval. |
 | `LOLO_GAME_JOBS` | Exactly `1` enables the owner-only game tools and background job runner. Disabled by default. |
-| `LOLO_RIZON_MARKET_RECAP`, `LOLO_RIZON_STYLOMETER_PERSON` | Recaps in Rizon `#robots` require the privately verified, channel-scoped archive identity for stylometer (24 hex characters). With a matching pin the switch defaults to true. False disables recaps. |
 
 The instance templates run one gateway and one worker per named network. The dashboard reads two explicitly labelled sources, Libera and Rizon. [Gateway environment example](services/irc-gateway/.env.example) · [Direct IRC, ZNC and Rizon setup](docs/operator-guide.md#rizon-and-libera)
 
@@ -148,7 +147,6 @@ Paths beginning with `cmd/` or `internal/` are relative to `services/irc-gateway
 | `internal/addressing` | IRC case mapping, exact masks and channel validation. |
 | `internal/numerics` | All numeric replies from 000 to 999, with known aliases and Libera’s Solanum definitions. [Catalog sources](services/irc-gateway/internal/numerics/README.md) |
 | `internal/irc/tool_*.go` and `internal/actions` | Model-selected gateway tools, role checks and authorized IRC actions. |
-| `internal/market` and `internal/irc/market.go` | Stylometer bulletin parsing, decimal comparisons and delivery in Rizon `#robots`. |
 | `internal/trading` | Public stock and crypto prices, paper positions, timed settlement, weekly gains and all-time channel standings. |
 | `internal/newsindex` and worker `internal/features/newsembed` | Budgeted public feed indexing, scoped retrieval and provider embeddings. |
 | `internal/state` | SQLite schema, access transactions, journal and retention. |

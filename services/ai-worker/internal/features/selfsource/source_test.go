@@ -107,7 +107,7 @@ func TestSourcePermalinks(t *testing.T) {
 	t.Cleanup(func() { revision = old })
 	revision = sha
 	repo := Inspect("repository", "", "", "")
-	if repo.Status != "ok" || !slices.Equal(repo.SourceURLs, []string{repository, repository + "/releases/latest"}) || repo.Data.(map[string]string)["linux_packages"] != repository+"/releases/latest" || repo.Data.(map[string]string)["version"] != "8.1.0" {
+	if repo.Status != "ok" || !slices.Equal(repo.SourceURLs, []string{repository, repository + "/releases/latest"}) || repo.Data.(map[string]string)["linux_packages"] != repository+"/releases/latest" || repo.Data.(map[string]string)["version"] != "8.1.1" {
 		t.Fatal(repo)
 	}
 	found := Inspect("search", "const RecentLines", path, "")

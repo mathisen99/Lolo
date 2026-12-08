@@ -30,12 +30,10 @@ func (s *session) network() string {
 	return s.g.DB.Network
 }
 
-func (s *session) remember(room, nickKey, server string, at time.Time, l v1.Line, sources ...string) bool {
+func (s *session) remember(room, nickKey, server string, at time.Time, l v1.Line, sources ...string) {
 	if err := s.g.DB.Remember(room, nickKey, server, at, l, sources...); err != nil {
 		s.g.log(s.id, "ERROR", "memory.write", "Could not save a channel message")
-		return false
 	}
-	return true
 }
 func (s *session) includeParent(q *question) {
 	id := q.request.Ask.ReplyTo

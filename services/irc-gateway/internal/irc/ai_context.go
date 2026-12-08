@@ -86,13 +86,7 @@ func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger boo
 			s.appendFollowup(q, line, e.Tags["msgid"], explicit, now)
 		}
 	}
-	var recap string
-	if canTrigger && !mention && key == "#robots" && s.fold(nick) == "stylometer" {
-		recap = s.marketLine(key, line.Person, text, e, stamp, now)
-	}
-	if s.remember(key, s.fold(nick), e.Tags["msgid"], stamp, line) && recap != "" {
-		s.sendMarket(recap)
-	}
+	s.remember(key, s.fold(nick), e.Tags["msgid"], stamp, line)
 	room.history.Add(now, line)
 	if mention {
 		q := &question{key: key, mask: mask, explicitMasks: explicit, nick: nick, room: room, started: now, request: v1.Request{Participation: s.g.toolRequests != nil, ID: rand.Text(), Bot: s.nick, Channel: channel, Ask: line}}

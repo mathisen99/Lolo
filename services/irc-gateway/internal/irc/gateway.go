@@ -31,8 +31,6 @@ type Config struct {
 	CryptoKey                                              string
 	StockSplits                                            []trading.Split
 	NewsDaily                                              int64
-	MarketPerson                                           string
-	MarketDisabled                                         bool
 	FeedInput, FeedOutput                                  int64
 	Bouncer                                                *Bouncer
 	Address, Nick, User, Pass, OnlyChannel, InitialChannel string
@@ -43,9 +41,6 @@ type Config struct {
 
 func ConfigFromEnv() (Config, error) {
 	c := Config{Address: os.Getenv("IRC_TLS_ADDRESS"), Nick: os.Getenv("IRC_NICK"), User: os.Getenv("IRC_SASL_USERNAME"), Pass: os.Getenv("IRC_SASL_PASSWORD"), RegistrationTimeout: 35 * time.Second, PingInterval: 90 * time.Second, PongTimeout: 30 * time.Second, MentionWait: defaultMentionWait}
-	if err := configureMarket(&c); err != nil {
-		return c, err
-	}
 	c.TradingNetwork = os.Getenv("LOLO_PUBLIC_TRADING_NETWORK")
 	if c.TradingNetwork != "" && c.TradingNetwork != "Libera" && c.TradingNetwork != "Rizon" {
 		return c, errors.New("invalid public trading network")

@@ -80,16 +80,6 @@ The Rizon user services use the `lolo-gateway@.service` and `lolo-worker@.servic
 
 After Lolo identifies and joins Rizon, read `~/.local/state/lolo-rizon/owner.pass` locally. On Rizon, send `/msg Lolo VERIFY <code>` using that value. The bot privately confirms the claim and consumes the code. Ownership binds to the full sender identity observed by Rizon, including the ident and current cloak. A later cloak change can be repaired with the existing local rebind command against the Rizon instance.
 
-### Stylometer market recaps in Rizon `#robots`
-
-When stylometer posts a fresh structured bulletin, Lolo follows it with one line of ticker names and percentage moves in the original order, for example `| NVDA ▼3.17% ANT ▲0.93% | 1 up / 1 down`. Green ▲ means up, red ▼ means down and neutral → means flat. `?close` means a missing close, `?unit` means a currency change, and an arrow with `n/a` gives the direction when a zero or negative close makes the percentage unavailable. A nonzero change below 0.005% displays as `<0.01%`.
-
-Each move uses the most recent preceding regular close available for that instrument. An after-hours update can use the same day’s close. A closing bulletin itself uses a preceding trading day. Dates follow New York time. If IRC’s byte limit is tight, Lolo drops the colors first. If the full list still exceeds the limit, it sends only the counts for the whole bulletin.
-
-The Rizon gateway enables recaps by default when its private `LOLO_RIZON_STYLOMETER_PERSON` pin matches stylometer’s full IRC identity in that channel’s archive. A new cloak or replacement archive requires a verified new pin. To **turn recaps off**, set `LOLO_RIZON_MARKET_RECAP=false` in `~/.config/lolo/rizon.env` and run `systemctl --user restart lolo-gateway@rizon.service`. To **turn them on**, set it to `true` or remove the switch line and restart the same unit. Keep the private sender pin in place.
-
-Only new bulletins can trigger delivery. The gateway uses its retained 90-day archive for comparisons and duplicate detection, stays quiet during playback, and queues a single annotation through its paced IRC writer. Repeated quotes in the same session and trading date are suppressed. Rapid revisions to the same session within 30 seconds are also suppressed. Recaps create no AI task or billable request.
-
 ## Channel AI
 
 Run the worker with `OPENAI_API_KEY` and `BOTBIN_TOKEN` in its private environment. Set `BROWSERBASE_API_KEY` to enable browser-backed page reads. A new network starts with `gpt-6.2-sol` at medium reasoning. Current gateways send the model profile saved for that network. `OPENAI_MODEL` supplies the worker fallback when a request omits a gateway profile. The gateway and worker use `$XDG_RUNTIME_DIR/lolo-ai/worker.sock`, or `~/.local/state/lolo-ai/worker.sock` when the runtime directory is unset. Set `LOLO_WORKER_SOCKET` in both processes to override it. The gateway’s tool authorization endpoint uses `$XDG_RUNTIME_DIR/lolo-gateway/tools.sock`, with `~/.local/state/lolo-gateway/tools.sock` as its fallback. `LOLO_TOOL_SOCKET` overrides it for both processes. Both sockets and their directories are private to the Unix user.
