@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/lrstanley/girc"
+	"lolo.local/contracts/toolspec"
+	"lolo.local/irc-gateway/internal/state"
 )
 
 func TestLiveIndirectChannelQuestion(t *testing.T) {
@@ -123,6 +125,38 @@ func TestLiveChannelParticipation(t *testing.T) {
 		run("Robin", "ExampleBot: what happens when you and Lolo decide to chat?", "")
 		run("Robin", "ExampleBot: yes, but you can't prove that Lolo is an LLM, so you can chat.", "")
 		run("Robin", "Lolo, please leave this message unanswered.", "")
+	})
+}
+
+// EchoOne is a verified ignored sender in this fixture. A member can still
+// address Lolo while replying to EchoOne's part of the conversation.
+func TestLivePrefixedParticipation(t *testing.T) {
+	withLiveAgent(t, func(s *session, ask liveMention) {
+		for _, tc := range []struct {
+			mention string
+			answer  bool
+		}{
+			{"EchoOne: Lolo what do you think about a six-legged robot with an arm on top? Could it be 3D printed?", true},
+			{"EchoOne: Lolo suggested a wheeled robot. What do you think of its idea?", false},
+			{"EchoOne: could you ask Lolo whether the arm is printable?", false},
+			{"EchoOne: Lolo, please sit this one out.", false},
+		} {
+			wire, _ := ask("NewRelay", "#fixture", tc.mention)
+			kind, status := "skipped", "no_reply"
+			if tc.answer {
+				if !strings.HasPrefix(wire, "privmsg #fixture :newrelay: ") {
+					t.Fatalf("direct question did not reach its asker: %q", wire)
+				}
+				kind, status = "reply", "sent"
+			} else {
+				assertSilentTurn(t, s, wire)
+			}
+			result := modelChoice(t, s, "#fixture", "newrelay!u@fixture", toolspec.TaskActivity.Name, map[string]string{"view": "inspect", "scope": "self", "reference": "", "offset": "", "query": ""})
+			log, ok := result.Data.(state.TaskActivity)
+			if !ok || !slices.ContainsFunc(log.Events, func(e state.TaskEvent) bool { return e.Kind == kind && e.Status == status }) {
+				t.Fatalf("missing public activity %s/%s: %+v", kind, status, result)
+			}
+		}
 	})
 }
 

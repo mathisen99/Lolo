@@ -88,11 +88,45 @@ func TestSocialWatchFromAccountSetupToTopicAlerts(t *testing.T) {
 	if n := notices(); len(n) != 0 || f.calls != 0 {
 		t.Fatal("quiet baseline", n, f.calls)
 	}
+	lastSuccess := now.UnixMilli()
+	id := fmt.Sprint(w.ID)
+	inspect := func() state.FeedWatch {
+		t.Helper()
+		result := call(nick, feedArgs("inspect", id))
+		if result.Status != "ok" {
+			t.Fatal(result)
+		}
+		return result.Data.(state.FeedWatch)
+	}
+	now = now.Add(5 * time.Minute)
+	for i, minutes := range []int{5, 10, 15, 15, 60} {
+		failed := v1.FeedSnapshot{Failure: "social_account_unavailable"}
+		if minutes == 60 {
+			failed = v1.FeedSnapshot{Failure: "social_rate_limited", RetryAfter: 3600}
+		}
+		f.lists[source] = failed
+		if e := p.Poll(t.Context(), now); e != nil {
+			t.Fatal(e)
+		}
+		got := inspect()
+		next := now.Add(time.Duration(minutes) * time.Minute)
+		if got.Checked != lastSuccess || got.LastAttempt != now.UnixMilli() || got.NextCheck != next.UnixMilli() || got.Failures != i+1 || got.Error != failed.Failure || len(notices()) != 0 {
+			t.Fatal("wrong watch health", got)
+		}
+		before := f.fetches
+		if e := p.Poll(t.Context(), next.Add(-time.Millisecond)); e != nil || f.fetches != before {
+			t.Fatal("polled before due", e)
+		}
+		now = next
+	}
 	snap := base
 	snap.Items = []v1.FeedItem{item("115", "Everything starts over tonight", now, 1), item("114", "Maintenance timetable and presets", now, 2), item("113", "Everything starts over tonight", now, 3), item("100", "Old entry reappeared", now.Add(-24*time.Hour), 4)}
 	f.lists[source] = snap
 	p.Input = 0
 	poll()
+	if got := inspect(); got.Error != "" || got.Failures != 0 || got.Checked != now.UnixMilli() || got.LastAttempt != got.Checked || got.NextCheck != now.Add(5*time.Minute).UnixMilli() {
+		t.Fatal("did not recover", got)
+	}
 	if n := notices(); len(n) != 2 || f.calls != 0 {
 		t.Fatal("free matches with zero model budget", n)
 	}
@@ -132,7 +166,6 @@ func TestSocialWatchFromAccountSetupToTopicAlerts(t *testing.T) {
 	if n := notices(); len(n) != 0 || f.calls != 0 {
 		t.Fatal("duplicate on repeat", n, f.calls)
 	}
-	id := fmt.Sprint(w.ID)
 	if got := call(nick, feedArgs("pause", id)); got.Status != "ok" {
 		t.Fatal(got)
 	}

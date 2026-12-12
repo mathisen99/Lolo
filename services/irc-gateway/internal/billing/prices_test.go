@@ -13,6 +13,8 @@ func TestPublishedTokenRates(t *testing.T) {
 		known   bool
 	}{
 		{"cache split and reasoning", v1.TokenMeter{Model: "gpt-6.2-sol", Input: 10000, Cached: 4000, Write30m: 2000, Write12h: 1000, Output: 1000, Reasoning: 900}, "0.0264", true},
+		{"Astra 6.3 cache and reasoning", v1.TokenMeter{Model: "gpt-6.3-astra", Input: 10000, Cached: 4000, Write30m: 2000, Write12h: 1000, Output: 1000, Reasoning: 900}, "0.1056", true},
+		{"Astra 6.3 long request", v1.TokenMeter{Model: "gpt-6.3-astra", Input: 272001, Output: 1000}, "4.412016", true},
 		{"Luna cached input", v1.TokenMeter{Model: "gpt-6-luna-2026-05-18", Input: 10000, Cached: 4000, Write30m: 2000, Write12h: 1000, Output: 1000}, "0.00134", true},
 		{"Terra cached input", v1.TokenMeter{Model: "gpt-6.1-terra", Input: 10000, Cached: 4000, Write30m: 2000, Write12h: 1000, Output: 1000}, "0.0132", true},
 		{"threshold", v1.TokenMeter{Model: "gpt-6.2-sol", Input: 272000, Output: 1000}, "0.554", true},

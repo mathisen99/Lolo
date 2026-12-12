@@ -1,10 +1,10 @@
-# Lolo 8.1
+# Lolo 8.2
 
 ![A green-screen terminal overlooking the water and a glowing radio tower in Åland.](docs/lolo-banner.webp)
 
 Lolo is an AI bot for IRC that you can run yourself. If someone posted a link yesterday and you can’t remember who, ask Lolo. It can find the link in your channel’s history, read the page and answer questions about it. You can keep asking follow-up questions. If Lolo skips a public mention during a flood or rapid reply loop, you can ask why. [Automatic reply protection](docs/operator-guide.md#automatic-reply-protection)
 
-**Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.1.1 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
+**Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.2.0 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
 
 I also built a private publishing API on Botbin for interactive pages and revisions, playable Scrimshaw scores and browser games. If you want any of those, ask me for a publisher key for your Botbin account and tell me which features you want. Use it as `BOTBIN_PAGE_KEY` alongside the upload token from that same account. You can leave it blank for chat and ordinary uploads. [Botbin’s Lolo setup](https://botbin.net/how-to-use#lolo-publishing)
 
@@ -25,7 +25,7 @@ What you can ask for depends on which services are connected and what your IRC r
 
 - [**Chat**](docs/operator-guide.md#conversation-and-memory). Ask what you missed, count mentions of a topic or have Lolo answer someone else’s question. After you tag Lolo, it waits 1.5 seconds for a correction or pasted lines from you in the same channel. It remembers your reply preferences. It can check the roster, topic, WHOIS, bot owner or time in another city. The owner can grant admin rights for a single channel, where that admin can set standing reply rules. [Channel rules](docs/operator-guide.md#channel-rules)
 - [**Reminders and notes**](docs/operator-guide.md#reminders). Remind yourself or a friend at a set time, on a schedule or on their next join. Move or cancel a reminder, keep personal notes or share bookmarks the channel can look up later.
-- [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Admins can follow topics or public accounts on X and Bluesky.
+- [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Admins can follow topics or public accounts on X and Bluesky and check when a watch last succeeded or will retry.
 - **Market prices and paper trading.** Ask for a quote, go long or short with a stop loss, or play a one-minute crypto round. Your first game action opens a persistent $10,000 account for that channel. Weekly standings rank gains and all-time standings rank total wealth. [Rules and playable assets](docs/operator-guide.md#paper-trading-and-market-prices)
 
 ### Looking things up
@@ -38,7 +38,7 @@ What you can ask for depends on which services are connected and what your IRC r
 ### Making things
 
 - **Images and music.** Draw or edit an image, animate a GIF or make an SVG. Play a shared Scrimshaw score, compose a new one, or make a Suno song from a prompt, audio or MIDI, with or without vocals. [Images](docs/operator-guide.md#images-documents-and-python) · [Music](docs/operator-guide.md#music-and-scores)
-- **Pastes, pages and games.** Share code as a paste, request a page, check approval or revise it at the same URL. The owner can ask Codex to build a simple browser game in one go, choose a preferred framework and track the build. [Pages](docs/operator-guide.md#interactive-pages-and-revisions) · [Games](docs/operator-guide.md#owner-browser-game-pilot)
+- **Pastes, pages and games.** Share code as a paste, reuse its link in follow-ups, request a page, check approval or revise it at the same URL. The owner can ask Codex to build a simple browser game in one go, choose a preferred framework and track the build. [Pages](docs/operator-guide.md#interactive-pages-and-revisions) · [Games](docs/operator-guide.md#owner-browser-game-pilot)
 
 ### Running a channel
 
@@ -48,7 +48,7 @@ After a disconnect, Lolo reconnects, reclaims its nick and rejoins its channels.
 
 ## Run your own
 
-Prebuilt packages are available for **Arch Linux, Debian and Ubuntu**. [Download Lolo 8.1.1](https://github.com/mathisen99/Lolo/releases/tag/v8.1.1) · [Install and run it](docs/linux-packages.md) · [Other optional integrations](docs/operator-guide.md#keys-and-logins-for-optional-features)
+Prebuilt packages are available for **Arch Linux, Debian and Ubuntu**. [Download Lolo 8.2.0](https://github.com/mathisen99/Lolo/releases/tag/v8.2.0) · [Install and run it](docs/linux-packages.md) · [Other optional integrations](docs/operator-guide.md#keys-and-logins-for-optional-features)
 
 To build from source on Linux, use Go 1.27.4 or newer. On first startup, provide a channel you operate in `IRC_INITIAL_CHANNEL` or restrict the gateway to one room with `IRC_ONLY_CHANNEL`. The worker requires `OPENAI_API_KEY` and `BOTBIN_TOKEN`. [Source quick start](docs/operator-guide.md#quick-start)
 
@@ -66,14 +66,14 @@ To build from source on Linux, use Go 1.27.4 or newer. On first startup, provide
 | `BROWSERBASE_API_KEY` | Browserbase API key for static fetches, JavaScript rendering, persistent tabs, screenshots, PDFs, revision previews and browser-assisted YouTube captions. Direct HTTP metadata, raw byte windows and OpenAI web search work without it. [Browserbase dashboard settings](https://www.browserbase.com/settings) |
 | `YOUTUBE_API_KEY` | Google API key with access to YouTube Data API v3. Enables the three YouTube search, lookup and comment tools. Enable the API in the key’s Google Cloud project. The worker omits these tools when the key is empty. [Google setup](https://developers.google.com/youtube/data/guides/authentication) |
 | `ELEVENLABS_API_KEY` | Optional key for sound effects during browser-game builds. Allow access to sound generation. Missing or failed effects fall back to local synthesis. [ElevenLabs key settings](https://elevenlabs.io/docs/api-reference/authentication) |
-| `OPENAI_MODEL` | Worker fallback for requests received without a gateway model profile. Defaults to `gpt-6.2-sol` with medium reasoning. Current gateways supply their SQLite-backed network default and authorize per-question overrides. |
+| `OPENAI_MODEL` | Worker fallback for requests received without a gateway model profile. Defaults to `gpt-6.2-sol` with medium reasoning. Current gateways use the saved network default. The owner can enable Astra 6.3 or grant access for individual questions. [Model selection](docs/operator-guide.md#model-selection-and-research-agents) |
 | `OPENAI_IMAGE_MODEL` | Default image model for automatic selection, initially `gpt-image-2.6-flare`. The image tool can explicitly select Flare or Sunburst. |
 | `LOLO_PYTHON_VENV` | Absolute path to a prepared Python venv for sandboxed calculation and file generation. Manual workers need this set for those operations. Source-checkout units use `~/Projects/Lolo/.venv`. Packaged units use `~/.local/share/lolo/venv`. |
 | `LOLO_GAME_CODEX`, `LOLO_GAME_CHROME`, `LOLO_GAME_NODE` | Absolute executable paths for the optional game worker. It needs a local Codex ChatGPT login, a headless browser, Node.js and the two Botbin credentials. Enable the game tools on the gateway too. Bundling npm dependencies requires build-time HTTPS access to esm.sh. |
 
 The pinned OpenAI Go client also honors SDK-level organization and project settings (`OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`) and `OPENAI_CUSTOM_HEADERS`. Lolo sets the provider base URL to `https://api.openai.com/v1/` in code. [Worker client construction](services/ai-worker/internal/openai/generate.go)
 
-**Suno uses a browser sign-in.** As the OS user who runs the worker, run `lolo-suno` after a package install or `./bin/lolo-suno` from a source build and approve the connection. The helper uses a loopback callback and saves a renewable grant under `$XDG_CONFIG_HOME/lolo/suno/account.json` (normally `~/.config/lolo/suno/account.json`). Workers sharing that config can pick up the account on the next request. To host a completed take on Botbin the worker invokes the external `suno-downloader` and `botbin` CLI from its service `PATH`. The game soundtrack path also uses that downloader. These helpers must be available to the worker user for MP3 delivery. A failed song upload can still return the Suno link. [Suno account](services/ai-worker/internal/features/suno/account.go) · [MP3 hosting adapter](services/ai-worker/internal/features/suno/hosting.go)
+**Suno uses a browser sign-in.** As the OS user who runs the worker, run `lolo-suno` after a package install or `./bin/lolo-suno` from a source build and approve the connection. The helper uses a loopback callback and saves a renewable grant under `$XDG_CONFIG_HOME/lolo/suno/account.json` (normally `~/.config/lolo/suno/account.json`). Workers sharing that config can pick up the account on the next request. The [optional downloader](docs/linux-packages.md#optional-tools) ships as Rust source and needs FFmpeg for MP3s and game soundtracks. Song uploads also need the Botbin CLI. [Source build](docs/operator-guide.md#1-build-the-programs) A failed song upload can still return the Suno link. [Suno account](services/ai-worker/internal/features/suno/account.go) · [MP3 hosting adapter](services/ai-worker/internal/features/suno/hosting.go)
 
 **Public feeds** use RSS/Atom, the Hacker News API, FxTwitter for X accounts, and Bluesky’s public AppView. They require no separate provider keys. Account-watch polling and term matching run without a paid model call. News classification and semantic archive search use OpenAI under the gateway’s budgets. [Feed and account watches](docs/operator-guide.md#news-feeds-and-ranked-lists)
 
@@ -139,6 +139,7 @@ Paths beginning with `cmd/` or `internal/` are relative to `services/irc-gateway
 | --- | --- |
 | `services/ai-worker/internal/features/` | AI capabilities, including source inspection, media and web reads. Give each new AI feature its own package. |
 | Worker `cmd/`, `internal/transport`, `internal/openai`, `internal/meter` | Worker and Suno CLI entry points, HTTP handlers, model calls and provider accounting. |
+| `services/ai-worker/suno-downloader/` | Optional Rust helper for Suno MP3s and game soundtracks. |
 | `services/ai-worker/python/` | Dependency inputs and lockfile for the Python sandbox. |
 | `deploy/systemd/` and `deploy/packages/` | Source-checkout user units, distribution package build and packaged service units. |
 | `contracts/v1/`, `contracts/unixhttp/`, `contracts/toolspec/` and `contracts/modelpolicy/` | Process interfaces, private socket transport, permission-scoped tool definitions and supported model profiles. |
@@ -157,7 +158,7 @@ Paths beginning with `cmd/` or `internal/` are relative to `services/irc-gateway
 
 ### Building release packages
 
-From a clean checkout, run `python3 deploy/packages/build.py /tmp/lolo-packages` with Go and nFPM 2.49.0 on your PATH. This builds the four executables, both Debian architectures, the Arch package and `SHA256SUMS`. Test the package-manager installs before publishing the artifacts on the matching GitHub release.
+From a clean checkout, run `python3 deploy/packages/build.py /tmp/lolo-packages` with Go and nFPM 2.49.0 on your PATH. This builds two Debian packages, one Arch package and `SHA256SUMS`. Each package includes the four Go executables and the optional downloader source. Test the package-manager installs before publishing the artifacts on the matching GitHub release.
 
 ### Updating the public source snapshot
 

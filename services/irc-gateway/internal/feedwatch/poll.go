@@ -41,14 +41,14 @@ func (p *Poller) Poll(ctx context.Context, now time.Time) error {
 }
 func (p *Poller) pollSource(ctx context.Context, s state.FeedSource, now time.Time) error {
 	q := v1.FeedFetch{Source: s.Source, Limit: s.Limit}
-	_, social := v1.ParseSocialSource(s.Source)
+	account, social := v1.ParseSocialSource(s.Source)
 	if social {
 		limit, err := p.socialSourceLimit(ctx, s.Source)
 		if err != nil {
 			return err
 		}
 		if limit == 0 {
-			return p.DB.FeedFailed(s.Source, "not_permitted", now.Add(5*time.Minute))
+			return p.DB.FeedFailed(s.Source, "not_permitted", now, now.Add(5*time.Minute))
 		}
 		s.Limit = limit
 		q.Limit = limit
@@ -69,7 +69,14 @@ func (p *Poller) pollSource(ctx context.Context, s state.FeedSource, now time.Ti
 	}
 	if err != nil || snap.Failure != "" {
 		reason := v1.FeedFailure(snap.Failure)
-		return p.DB.FeedFailed(s.Source, reason, now.Add(max(delay, min(6*time.Hour, time.Minute*5<<min(s.Failures, 7)))))
+		// Posts can roll out of a busy timeline during a long outage. Keep
+		// checking for recovery, respecting any longer publisher delay.
+		ceiling := 6 * time.Hour
+		if account.Platform == "x" {
+			ceiling = 15 * time.Minute
+		}
+		backoff := min(ceiling, 5*time.Minute<<min(s.Failures, 7))
+		return p.DB.FeedFailed(s.Source, reason, now, now.Add(max(delay, backoff)))
 	}
 	if snap.Unchanged {
 		snap = s.Snapshot

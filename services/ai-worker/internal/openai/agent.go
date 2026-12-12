@@ -215,7 +215,8 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 				askedForEvidence = true
 				continue
 			}
-			readAnswer(&reply, resp, sources, requestFiles(ctx), attachment.AvailableLinks(q)...)
+			observed := attachment.AvailableLinks(q)
+			readAnswer(&reply, resp, sources, requestFiles(ctx), observed...)
 			if reply.Failure == "citation_unverified" && !revisingSources && ctx.Err() == nil {
 				for _, item := range resp.Output {
 					p.Input.OfInputItemList = append(p.Input.OfInputItemList, param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(item.RawJSON())))
@@ -227,12 +228,17 @@ func (g *Generator) agent(ctx context.Context, q v1.Request, p responses.Respons
 				continue
 			}
 			if reply.Failure == "" {
-				if q.ReplyBytes > 0 && reply.PasteURL == "" && len(ircformat.Lines(q.ReplyNick(), reply.Answer, q.ReplyBytes)) == 0 {
+				repairPaste := q.ReplyBytes > 0 && !final && left-resp.Usage.OutputTokens >= 512 &&
+					sources.UnverifiedPaste(reply.Answer+"\n"+reply.Summary, observed)
+				if repairPaste || q.ReplyBytes > 0 && reply.PasteURL == "" && len(ircformat.Lines(q.ReplyNick(), reply.Answer, q.ReplyBytes)) == 0 {
 					for _, o := range resp.Output {
 						p.Input.OfInputItemList = append(p.Input.OfInputItemList, param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(o.RawJSON())))
 					}
+					if repairPaste {
+						return g.reviseFinal(ctx, q, reply, p, evidence, sources, correctPaste)
+					}
 					if final && g.run != nil {
-						return g.compactFinal(ctx, q, reply, p, evidence, sources)
+						return g.reviseFinal(ctx, q, reply, p, evidence, sources, compactDraft)
 					}
 					if final {
 						return reply

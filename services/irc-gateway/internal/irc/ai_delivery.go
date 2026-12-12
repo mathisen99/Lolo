@@ -22,22 +22,42 @@ const botbinPattern = `(?:https?://)?(?:(?:www|files)\.)?botbin\.net/[^\s<>()\[\
 var pasteLink = regexp.MustCompile("(?i)" + botbinPattern)
 var enclosedLink = regexp.MustCompile("(?i)\\(" + botbinPattern + "\\)|" + botbinPattern)
 
-func verifiedLinks(text, receipt string, images ...string) string {
+// Only evidence available to this request can authorize a link. An old
+// viewer is a reference, never a new publication or a mandatory receipt.
+func observedBotbinLinks(text string) []string {
+	var links []string
+	for _, token := range pasteLink.FindAllString(ircformat.PlainLinks(text), -1) {
+		link := ircformat.LinkToken(token)
+		if v1.ViewerURL(link) || v1.ImageURL(link) {
+			links = append(links, link)
+		}
+	}
+	return links
+}
+
+func verifiedLinks(text, receipt string, links ...string) string {
+	allowed := make(map[string]bool, len(links)+1)
+	if receipt != "" {
+		allowed[receipt] = true
+	}
+	for _, link := range links {
+		allowed[link] = true
+	}
 	seen := map[string]bool{}
+	text = ircformat.ExpandPasteLinks(text)
 	return enclosedLink.ReplaceAllStringFunc(ircformat.PlainLinks(text), func(link string) string {
 		value := strings.Trim(link, "()")
-		trim := strings.TrimRight(value, ".,!?")
-		if seen[trim] {
-			return strings.TrimPrefix(value, trim)
+		token := ircformat.LinkToken(value)
+		url := token
+		if candidate := strings.TrimSuffix(token, "/"); !allowed[token] && v1.PasteViewerURL(candidate) {
+			url = candidate
 		}
-		seen[trim] = true
-		if receipt != "" && trim == receipt {
-			return link
+		if seen[url] {
+			return strings.TrimPrefix(value, token)
 		}
-		for _, img := range images {
-			if trim == img {
-				return link
-			}
+		seen[url] = true
+		if allowed[url] {
+			return strings.Replace(link, token, url, 1)
 		}
 		return "[Lolo could not confirm this Botbin URL]"
 	})
@@ -109,7 +129,7 @@ func (s *session) completeAI(e completion) {
 	if q.pasteAttempted && q.pasteURL == "" && v1.ViewerURL(r.PasteURL) {
 		q.pasteURL = r.PasteURL
 	}
-	allowedImages := append(append([]string(nil), q.knownLinks...), q.artifactURLs...)
+	allowedLinks := append(slices.Clone(q.knownLinks), q.artifactURLs...)
 	for _, link := range r.SourceURLs {
 		if link != "" && s.g.Trace.ChatText(link) == link {
 			q.sourceURLs = append(q.sourceURLs, link)
@@ -120,17 +140,12 @@ func (s *session) completeAI(e completion) {
 			q.sourceURLs = append(q.sourceURLs, link)
 		}
 	}
-	allowedImages = append(allowedImages, q.sourceURLs...)
+	allowedLinks = append(allowedLinks, q.sourceURLs...)
 	for _, line := range append(v1.MergeLines(q.request.History, q.recalled), q.request.Ask) {
-		for _, link := range pasteLink.FindAllString(line.Text, -1) {
-			link = strings.TrimRight(link, ".,!?")
-			if v1.ViewerURL(link) || v1.ImageURL(link) || v1.PageURL(link) {
-				allowedImages = append(allowedImages, link)
-			}
-		}
+		allowedLinks = append(allowedLinks, observedBotbinLinks(line.Text)...)
 	}
-	displayAnswer := verifiedLinks(r.Answer, q.pasteURL, allowedImages...)
-	r.Summary = verifiedLinks(r.Summary, q.pasteURL, allowedImages...)
+	displayAnswer := verifiedLinks(r.Answer, q.pasteURL, allowedLinks...)
+	r.Summary = verifiedLinks(r.Summary, q.pasteURL, allowedLinks...)
 	q.lines = s.formatDelivery(q, displayAnswer, r.Summary)
 	if len(q.lines) == 0 {
 		s.statusNotice(q, "incomplete_answer")
@@ -204,7 +219,7 @@ func (s *session) formatDelivery(q *question, answer, summary string) []string {
 			mustSend = candidate
 			if strings.HasPrefix(r.tag, "https://") {
 				summary = deliveryURL.ReplaceAllStringFunc(summary, func(link string) string {
-					if strings.TrimRight(link, ".,!?") == r.tag {
+					if ircformat.LinkToken(link) == r.tag {
 						return strings.TrimPrefix(link, r.tag)
 					}
 					return link
@@ -225,7 +240,7 @@ func containsReceipt(text, tag string) bool {
 	}
 	if strings.HasPrefix(tag, "https://") {
 		for _, link := range deliveryURL.FindAllString(text, -1) {
-			if strings.TrimRight(link, ".,!?") == tag {
+			if ircformat.LinkToken(link) == tag {
 				return true
 			}
 		}

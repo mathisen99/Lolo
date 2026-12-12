@@ -103,3 +103,55 @@ func TestPublicFreeXAuthorFeed(t *testing.T) {
 		t.Fatal(s.Failure, s.AccountSource, len(s.Items))
 	}
 }
+
+func TestPinnedXProfileOutage(t *testing.T) {
+	const public = `{"type":"status","id":"90","created_timestamp":900,"text":"Limits reset","author":{"id":"54","screen_name":"Renamed","protected":false}}`
+	for _, tc := range []struct {
+		name, source            string
+		status                  int
+		body, retry, rows, want string
+	}{
+		{"missing profile", "x:id:54", 404, "", "", public, ""},
+		{"provider outage", "x:id:54", 503, "", "", public, ""},
+		{"missing in JSON", "x:id:54", 200, `{"code":404}`, "", public, ""},
+		{"empty timeline", "x:id:54", 404, "", "", "", "social_account_unavailable"},
+		{"other author", "x:id:54", 404, "", "", strings.Replace(public, `"54"`, `"99"`, 1), "social_account_unavailable"},
+		{"repost", "x:id:54", 404, "", "", `{"reposted_by":{},` + public[1:], "social_account_unavailable"},
+		{"unknown handle", "x:id:54", 404, "", "", strings.Replace(public, "Renamed", "id:999", 1), "invalid_feed"},
+		{"protected post", "x:id:54", 404, "", "", strings.Replace(public, "false", "true", 1), "invalid_feed"},
+		{"unconfirmed post", "x:id:54", 404, "", "", strings.Replace(public, "false", "null", 1), "invalid_feed"},
+		{"setup needs a profile", "x:fixture", 404, "", "", "-", "social_account_unavailable"},
+		{"protected profile", "x:id:54", 200, `{"code":200,"user":{"id":"54","screen_name":"fixture","protected":true}}`, "", "-", "social_account_unavailable"},
+		{"denied", "x:id:54", 403, "", "", "-", "feed_unavailable"},
+		{"rate limit", "x:id:54", 429, "", "3600", "-", "social_rate_limited"},
+		{"maintenance", "x:id:54", 503, "", "3600", "-", "feed_unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selector := selector(t, tc.source)
+			calls := 0
+			p := provider{client: &http.Client{Transport: roundTrip(func(r *http.Request) *http.Response {
+				calls++
+				if calls == 1 && r.URL.Path == "/2/profile/"+selector.Account {
+					resp := reply(tc.status, tc.body)
+					resp.Header.Set("Retry-After", tc.retry)
+					return resp
+				}
+				if tc.rows == "-" || calls != 2 || r.URL.Path != "/2/profile/id:54/statuses" {
+					t.Fatal("unexpected fallback", r.URL)
+				}
+				return reply(200, `{"code":200,"results":[`+tc.rows+`]}`)
+			})}}
+			s := p.fetch(t.Context(), selector, v1.FeedFetch{Limit: 5})
+			if s.Failure != tc.want || tc.retry != "" && s.RetryAfter != 3600 {
+				t.Fatal(s)
+			}
+			if tc.want == "" {
+				if s.AccountSource != "x:id:54" || s.Name != "X @renamed" || len(s.Items) != 1 || s.Items[0].URL != "https://x.com/renamed/status/90" {
+					t.Fatal(s)
+				}
+			} else if len(s.Items) != 0 || s.AccountSource != "" {
+				t.Fatal("unverified items", s)
+			}
+		})
+	}
+}

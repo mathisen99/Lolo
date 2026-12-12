@@ -31,14 +31,19 @@ func TestParticipationRoutesAndEvidence(t *testing.T) {
 		{"target and model", "Lolo tell Kai and use Sol medium", new("Lolo"), "Kai", choices, false, modelpolicy.Sol},
 		{"stale model choice discarded", "Lolo go ahead", new("Lolo"), "", choices, false, ""},
 		{"another member invited", "Kai: what do you think of Lolo?", new("Kai"), "", nil, true, ""},
+		{"peer prefix then direct question", "Kai: Lolo what do you think of this design?", new("Lolo"), "", nil, false, ""},
+		{"tagged reply then direct question", "Lolo what do you think of the design Kai posted?", new("Lolo"), "", nil, false, ""},
 		{"nobody invited", "Lolo please stay quiet", new(""), "", nil, true, ""},
 		{"missing decision", "Lolo go ahead", nil, "", nil, false, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ask := v1.Line{Speaker: "Mira", Person: "p", Text: tc.ask}
-			if tc.responder != nil && *tc.responder == "Kai" {
+			if strings.HasPrefix(tc.ask, "Kai:") {
 				ask.AddressedTo = "Kai"
+			}
+			if tc.name == "tagged reply then direct question" {
+				ask.AddressedTo, ask.ReplyTo = "Kai", "earlier"
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var p struct {
@@ -70,17 +75,24 @@ func TestParticipationRoutesAndEvidence(t *testing.T) {
 					t.Errorf("unexpected IRC transcript: %+v", transcript)
 				}
 				var current struct {
-					Speaker   string
-					Text      string `json:"current_mention"`
-					Bot       string `json:"your_nick"`
-					Addressee string `json:"irc_addressee"`
-					ToBot     *bool  `json:"irc_address_points_to_you"`
+					Speaker string
+					Text    string `json:"current_mention"`
+					Bot     string `json:"your_nick"`
+					Parent  string `json:"irc_reply_parent_speaker"`
+					Leading string `json:"leading_channel_nick"`
 				}
 				if err := json.Unmarshal([]byte(p.Input[1].Content), &current); err != nil {
 					t.Error(err)
 					return
 				}
-				if current.Speaker != ask.Speaker || current.Text != ask.Text || current.Bot != "Lolo" || current.Addressee != ask.AddressedTo || ask.AddressedTo == "Kai" && (current.ToBot == nil || *current.ToBot) {
+				expectedLeading, expectedParent := ask.AddressedTo, ""
+				expectedText := ask.Text
+				if ask.ReplyTo != "" {
+					expectedLeading, expectedParent = "", ask.AddressedTo
+				} else if ask.AddressedTo != "" {
+					expectedText = strings.TrimPrefix(ask.Text, "Kai: ")
+				}
+				if current.Speaker != ask.Speaker || current.Text != expectedText || current.Bot != "Lolo" || current.Parent != expectedParent || current.Leading != expectedLeading || strings.Contains(p.Input[1].Content, `"irc_address_points_to_you"`) || strings.Contains(p.Input[1].Content, `"irc_addressee"`) {
 					t.Errorf("unexpected current IRC mention: %+v", current)
 				}
 				args := map[string]any{"basis": "Fixture interpretation", "choices": tc.choices, "reply_to": tc.target}
@@ -144,5 +156,25 @@ func TestRoutingRetriesExhaustedReasoningWithoutExecutingPartialLookup(t *testin
 	route, u, err := Select(t.Context(), client, v1.Request{Bot: "Lolo", ChannelContext: true, Participation: true, Ask: v1.Line{Speaker: "Mira", Text: "I meant Lolo runs here."}})
 	if err != nil || !route.Silent || attempts != 2 || u.Output != 1054 || u.Rounds != 2 || u.Reasoning != 1024 {
 		t.Fatal(route, u, err)
+	}
+}
+
+func TestDeliveryToPrefixRequiresGroundedDirection(t *testing.T) {
+	for _, tc := range []struct{ body, evidence, want string }{
+		{"Kai: Lolo what do you think of the design?", "Kai:", "Mira"},
+		{"Kai: Lolo what do you think of the design?", "tell Kai", "Mira"},
+		{"Kai: Lolo, please explain the design to Kai.", "explain the design to Kai", "Kai"},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			value, _ := json.Marshal(map[string]any{"invited_responder": "Lolo", "choices": nil, "recipient": map[string]string{"kind": "named_recipient", "nick": "Kai", "delivery_evidence": tc.evidence}})
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{"type": "message", "content": []any{map[string]string{"type": "output_text", "text": string(value)}}}}})
+		}))
+		client := sdk.NewClient(option.WithAPIKey("fixture"), option.WithBaseURL(server.URL+"/"))
+		route, _, err := Select(t.Context(), client, v1.Request{Bot: "Lolo", ChannelContext: true, Participation: true, Ask: v1.Line{Speaker: "Mira", AddressedTo: "Kai", Text: tc.body}})
+		server.Close()
+		if err != nil || route.Silent || route.ReplyTo != tc.want {
+			t.Fatal(tc, route, err)
+		}
 	}
 }

@@ -14,7 +14,7 @@ import (
 func TestQuestionModelPolicyAndLifetimeLimits(t *testing.T) {
 	g := fixture(t)
 	s := newSession(g, &wire{}, "test")
-	d := modelpolicy.Profile{Model: modelpolicy.Astra, Effort: "medium"}
+	d := modelpolicy.Profile{Model: modelpolicy.Astra63, Effort: "medium"}
 	q := &question{mask: "reader!u@host", nick: "reader", key: "#room", ctx: context.Background(), request: v1.Request{ID: "root", Channel: "#room", Tools: true, ModelDefault: &d}}
 	if err := g.DB.BillRequest(q.request.ID, q.mask, "#room", time.Now()); err != nil {
 		t.Fatal(err)

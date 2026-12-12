@@ -3,7 +3,6 @@ package irc
 import (
 	"database/sql"
 	"errors"
-	"lolo.local/contracts/ircformat"
 	v1 "lolo.local/contracts/v1"
 	"lolo.local/irc-gateway/internal/addressing"
 	"strconv"
@@ -46,12 +45,7 @@ func (s *session) manageNotes(j toolJob, a map[string]string) v1.ToolResult {
 			return actionError(e)
 		}
 		for _, n := range page.Notes {
-			for _, u := range pasteLink.FindAllString(ircformat.PlainLinks(n.Text), -1) {
-				u = strings.TrimRight(u, ".,!?")
-				if v1.ViewerURL(u) || v1.ImageURL(u) {
-					q.knownLinks = append(q.knownLinks, u)
-				}
-			}
+			q.knownLinks = append(q.knownLinks, observedBotbinLinks(n.Text)...)
 		}
 		result := v1.ToolResult{Status: "ok", Count: len(page.Notes), Data: page}
 		if !paged {

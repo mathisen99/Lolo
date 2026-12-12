@@ -10,12 +10,25 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"lolo.local/contracts/modelpolicy"
+	"lolo.local/contracts/toolspec"
+	"lolo.local/irc-gateway/internal/state"
 )
 
 // Exercise the real gateway callback and worker request sockets from a chosen
 // worker checkout. Replace only the worker's pinned provider endpoint at build
 // time. A dead external HTTP proxy also prevents accidental network fallback.
 func TestWorkerBinaryChannelReplay(t *testing.T) {
+	replayWorkerChannel(t, modelpolicy.Profile{})
+}
+
+func TestAstra63WorkerBinaryChannelReplay(t *testing.T) {
+	replayWorkerChannel(t, modelpolicy.Profile{Model: modelpolicy.Astra63, Effort: "medium"})
+}
+
+func replayWorkerChannel(t *testing.T, profile modelpolicy.Profile) {
+	t.Helper()
 	source := os.Getenv("LOLO_REPLAY_WORKER_SOURCE")
 	if source == "" {
 		t.Skip("set LOLO_REPLAY_WORKER_SOURCE to an ai-worker module directory")
@@ -23,8 +36,10 @@ func TestWorkerBinaryChannelReplay(t *testing.T) {
 	var calls atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var p struct {
-			Input json.RawMessage
-			Tools []struct{ Name string }
+			Model     string
+			Reasoning struct{ Effort string }
+			Input     json.RawMessage
+			Tools     []struct{ Name string }
 		}
 		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 			t.Error(err)
@@ -38,7 +53,11 @@ func TestWorkerBinaryChannelReplay(t *testing.T) {
 			args, _ := json.Marshal(map[string]string{"zone": zone})
 			return map[string]string{"type": "function_call", "call_id": id, "name": "local_time", "arguments": string(args)}
 		}
-		switch calls.Add(1) {
+		round := calls.Add(1)
+		if round >= 3 && profile.Model != "" && (p.Model != profile.Model || p.Reasoning.Effort != profile.Effort) {
+			t.Errorf("answer round %d used %s / %s", round, p.Model, p.Reasoning.Effort)
+		}
+		switch round {
 		case 1:
 			o = message(map[string]any{"invited_responder": "", "choices": nil, "basis": "Silence requested", "recipient": map[string]string{"kind": "asker"}})
 		case 2:
@@ -78,6 +97,14 @@ func TestWorkerBinaryChannelReplay(t *testing.T) {
 	defer api.Close()
 	buildFixtureWorker(t, source, api.URL, "")
 	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "BROWSERBASE_API_KEY=", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
+		if profile.Model != "" {
+			settings := modelChoice(t, s, "#fixture", "tester!u@fixture", toolspec.ModelSettings.Name, map[string]string{
+				"action": "default", "model": profile.Model, "effort": profile.Effort, "nick": "", "questions": "", "mode": "",
+			})
+			if settings.Status != "ok" {
+				t.Fatal(settings)
+			}
+		}
 		if err := s.g.DB.SetPreference(t.Context(), "newrelay!u@fixture", "newrelay!u@fixture", "language", "Swedish"); err != nil {
 			t.Fatal(err)
 		}
@@ -88,6 +115,15 @@ func TestWorkerBinaryChannelReplay(t *testing.T) {
 		second, _ := ask("Tester", "#fixture", "Lolo, give NewRelay the time in UTC.")
 		if second != "privmsg #fixture :newrelay: tiden är kontrollerad i utc." || calls.Load() != 5 {
 			t.Fatal(second, calls.Load())
+		}
+		if profile.Model != "" {
+			result := modelChoice(t, s, "#fixture", "tester!u@fixture", toolspec.TaskActivity.Name, map[string]string{
+				"view": "inspect", "scope": "self", "reference": "", "query": "", "offset": "",
+			})
+			activity, ok := result.Data.(state.TaskActivity)
+			if result.Status != "ok" || !ok || activity.Tools[toolspec.Clock.Name] != 2 || activity.ProviderCalls != 4 {
+				t.Fatal(result)
+			}
 		}
 	})
 }

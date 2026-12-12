@@ -28,8 +28,9 @@ func Fetch(ctx context.Context, a v1.SocialAccount, q v1.FeedFetch) v1.FeedSnaps
 }
 
 type failure struct {
-	code  string
-	retry int64
+	code       string
+	retry      int64
+	httpStatus int
 }
 
 func (f failure) Error() string { return f.code }
@@ -69,23 +70,22 @@ func (p provider) get(ctx context.Context, endpoint string, params url.Values, o
 		return err
 	}
 	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusTooManyRequests:
+	if resp.StatusCode != http.StatusOK {
 		wait, _ := strconv.ParseInt(resp.Header.Get("Retry-After"), 10, 32)
 		if end, e := http.ParseTime(resp.Header.Get("Retry-After")); e == nil {
 			wait = max(wait, int64(time.Until(end).Seconds())+1)
 		}
-		if reset, e := strconv.ParseInt(resp.Header.Get("x-rate-limit-reset"), 10, 64); e == nil {
-			wait = max(wait, reset-time.Now().Unix())
+		f := failure{code: "feed_unavailable", retry: max(0, wait), httpStatus: resp.StatusCode}
+		switch resp.StatusCode {
+		case http.StatusTooManyRequests:
+			if reset, e := strconv.ParseInt(resp.Header.Get("x-rate-limit-reset"), 10, 64); e == nil {
+				wait = max(wait, reset-time.Now().Unix())
+			}
+			f.code, f.retry = "social_rate_limited", max(60, wait)
+		case 400, 404, 410:
+			f.code = "social_account_unavailable"
 		}
-		return failure{"social_rate_limited", max(60, wait)}
-	case 401, 402, 403:
-		return failure{code: "feed_unavailable"}
-	case 400, 404, 410:
-		return failure{code: "social_account_unavailable"}
-	default:
-		return failure{code: "feed_unavailable"}
+		return f
 	}
 	const maxBytes = 2 << 20
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))

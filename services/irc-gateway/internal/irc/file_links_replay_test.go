@@ -9,10 +9,89 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"lolo.local/contracts/toolspec"
+	v1 "lolo.local/contracts/v1"
 	"lolo.local/irc-gateway/internal/state"
 )
+
+func TestPasteFollowupBinaryChannelReplay(t *testing.T) {
+	source := os.Getenv("LOLO_REPLAY_FILES_WORKER_SOURCE")
+	if source == "" {
+		t.Skip("requires local worker source for isolated binary replay")
+	}
+	const viewer = "https://botbin.net/paste/AbcDeF123456"
+	const typo = "https://botbin.net/paste/AbcDef123456"
+	var calls atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input  json.RawMessage
+			Choice string `json:"tool_choice"`
+		}
+		if r.URL.Path != "/responses" || json.NewDecoder(r.Body).Decode(&req) != nil {
+			t.Error("unexpected model request")
+			w.WriteHeader(400)
+			return
+		}
+		msg := func(fields map[string]any) any {
+			b, _ := json.Marshal(fields)
+			return map[string]any{"type": "message", "content": []any{map[string]string{"type": "output_text", "text": string(b)}}}
+		}
+		var output any
+		switch calls.Add(1) {
+		case 1:
+			output = msg(map[string]any{"invited_responder": "Lolo", "choices": nil, "basis": "direct", "recipient": map[string]string{"kind": "asker"}})
+		case 2:
+			if !strings.Contains(string(req.Input), viewer) {
+				t.Error("missing original paste")
+			}
+			args, _ := json.Marshal(map[string]string{"url": viewer, "mode": "raw", "cursor": "", "find": ""})
+			output = map[string]string{"type": "function_call", "call_id": "read", "name": toolspec.Page.Name, "arguments": string(args)}
+		case 3:
+			if !strings.Contains(string(req.Input), "inversion table") {
+				t.Error("missing successful read")
+			}
+			output = msg(map[string]any{"answer": "The source builds an inversion table. " + typo, "summary": "Source " + typo, "source_urls": []string{}, "show_sources": false})
+		case 4:
+			if req.Choice != "none" || !strings.Contains(string(req.Input), typo) || !strings.Contains(string(req.Input), viewer) {
+				t.Error("revision lost evidence or permits another action")
+			}
+			output = msg(map[string]any{"answer": "The source builds an inversion table. [blocks.py](" + viewer + ")", "summary": "Source " + viewer, "source_urls": []string{viewer}, "show_sources": true})
+		default:
+			t.Error("unexpected extra call")
+			w.WriteHeader(400)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{output}, "usage": map[string]int{"input_tokens": 60, "output_tokens": 25}})
+	}))
+	defer api.Close()
+	init := fmt.Sprintf(`g.inspectSource = func(_ context.Context, link string, _ bool, _ string)(publicweb.Sample,error){if link!=%q{return publicweb.Sample{},context.Canceled};return publicweb.Sample{Text:"Build an inversion table"},nil}`, viewer)
+	buildFixtureWorker(t, source, api.URL, init)
+	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "BROWSERBASE_API_KEY=", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
+		db := s.g.DB
+		if _, err := db.Exec("DELETE FROM tool_policy WHERE network=? AND rule=?", db.Network, toolspec.Page.Name); err != nil {
+			t.Fatal(err)
+		}
+		before := time.Now().Add(-8 * time.Minute)
+		s.remember("#fixture", "lolo", "", before, v1.Line{Speaker: "Lolo", Person: "bot", MessageID: "old", Time: before.UTC().Format(time.RFC3339Nano), Text: "Save " + viewer + " as blocks.py"})
+		answer, _ := ask("Tester", "#fixture", "Lolo, does blocks.py build a table of invertible glyphs? Check the published source.")
+		if calls.Load() != 4 || strings.Count(answer, strings.ToLower(viewer)) != 1 || strings.Contains(answer, "could not confirm") {
+			t.Fatal(calls.Load(), answer)
+		}
+		result := modelChoice(t, s, "#fixture", "tester!u@fixture", toolspec.TaskActivity.Name, map[string]string{"view": "inspect", "scope": "self", "query": "", "reference": "", "offset": ""})
+		log, ok := result.Data.(state.TaskActivity)
+		data, _ := json.Marshal(log)
+		if !ok || log.ProviderCalls != 4 || log.ToolStarts != 1 || log.Tools[toolspec.Page.Name] != 1 || strings.Contains(string(data), "botbin.net") {
+			t.Fatal("wrong public activity", result)
+		}
+		var link string
+		if err := db.QueryRow("SELECT body FROM memory WHERE room='#fixture' AND person='bot' ORDER BY id DESC LIMIT 1").Scan(&link); err != nil || !strings.Contains(link, viewer) || strings.Contains(link, typo) {
+			t.Fatal("wrong case-sensitive viewer", link, err)
+		}
+	})
+}
 
 // Script only the model and publisher. Four real output handles are uploaded in a
 // different order from their captions and one publish is retried in the same turn.

@@ -35,7 +35,21 @@ func (p provider) x(ctx context.Context, requested v1.SocialAccount, limit int) 
 		Code int
 		User xUser
 	}
-	if err := p.get(ctx, fxProfiles+requested.Account, nil, &profile); err != nil {
+	// A saved ID can still be verified on the public timeline when the
+	// separate profile lookup is down. Never bypass a denial or a retry delay.
+	err := p.get(ctx, fxProfiles+requested.Account, nil, &profile)
+	code := profile.Code
+	if err != nil {
+		f, ok := err.(failure)
+		if !ok || f.retry > 0 {
+			return snap, err
+		}
+		code = f.httpStatus
+	}
+	if requested.Pinned && profile.User == (xUser{}) && (code == 404 || code >= 500 && code < 600) {
+		return p.xTimeline(ctx, requested, "", limit)
+	}
+	if err != nil {
 		return snap, err
 	}
 	u := profile.User
@@ -47,8 +61,13 @@ func (p provider) x(ctx context.Context, requested v1.SocialAccount, limit int) 
 	if requested != handle && requested != pinned {
 		return snap, failure{code: "social_account_unavailable"}
 	}
-	snap.Name = "X @" + handle.Account
-	snap.AccountSource = pinned.Source()
+	return p.xTimeline(ctx, pinned, handle.Account, limit)
+}
+
+func (p provider) xTimeline(ctx context.Context, pinned v1.SocialAccount, handle string, limit int) (v1.FeedSnapshot, error) {
+	var snap v1.FeedSnapshot
+	authorID := strings.TrimPrefix(pinned.Account, "id:")
+	verifyAuthor := handle == ""
 	params := url.Values{"count": {strconv.Itoa(min(limit, 20))}, "with_replies": {"1"}}
 	seen := map[string]bool{}
 	cursors := map[string]bool{}
@@ -65,13 +84,20 @@ func (p provider) x(ctx context.Context, requested v1.SocialAccount, limit int) 
 			return snap, failure{code: "invalid_feed"}
 		}
 		for _, s := range page.Results {
-			if s.Type != "status" || s.RepostedBy != nil || s.Author.ID != u.ID || seen[s.ID] {
+			if s.Type != "status" || s.RepostedBy != nil || s.Author.ID != authorID || seen[s.ID] {
 				continue
 			}
 			if !xNumber(s.ID) || s.Created <= 0 || s.Author.Protected == nil || *s.Author.Protected {
 				return snap, failure{code: "invalid_feed"}
 			}
-			item := post(s.ID, "https://x.com/"+handle.Account+"/status/"+s.ID, s.Text, time.Unix(s.Created, 0), 0)
+			if verifyAuthor {
+				a, ok := v1.ParseSocialSource("x:" + s.Author.ScreenName)
+				if !ok || a.Pinned || handle != "" && a.Account != handle {
+					return snap, failure{code: "invalid_feed"}
+				}
+				handle = a.Account
+			}
+			item := post(s.ID, "https://x.com/"+handle+"/status/"+s.ID, s.Text, time.Unix(s.Created, 0), 0)
 			if item.Title != "" {
 				seen[s.ID] = true
 				snap.Items = append(snap.Items, item)
@@ -84,6 +110,11 @@ func (p provider) x(ctx context.Context, requested v1.SocialAccount, limit int) 
 		cursors[cursor] = true
 		params.Set("cursor", cursor)
 	}
+	if handle == "" {
+		return snap, failure{code: "social_account_unavailable"}
+	}
+	snap.Name = "X @" + handle
+	snap.AccountSource = pinned.Source()
 	// A page may contain a pinned post or return more rows than requested.
 	slices.SortStableFunc(snap.Items, func(a, b v1.FeedItem) int {
 		if a.Published > b.Published {

@@ -14,7 +14,7 @@ import (
 )
 
 const feedSchema = `
-CREATE TABLE IF NOT EXISTS feed_sources(network TEXT,source TEXT,limit_n INTEGER DEFAULT 0,snapshot TEXT DEFAULT '{}',checked INTEGER DEFAULT 0,due INTEGER DEFAULT 0,failures INTEGER DEFAULT 0,error TEXT DEFAULT '',PRIMARY KEY(network,source));
+CREATE TABLE IF NOT EXISTS feed_sources(network TEXT,source TEXT,limit_n INTEGER DEFAULT 0,snapshot TEXT DEFAULT '{}',checked INTEGER DEFAULT 0,due INTEGER DEFAULT 0,failures INTEGER DEFAULT 0,error TEXT DEFAULT '',attempted INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(network,source));
 CREATE TABLE IF NOT EXISTS feed_watches(id INTEGER PRIMARY KEY AUTOINCREMENT,network TEXT,source TEXT,room TEXT,ranked INTEGER,cutoff INTEGER,topic TEXT,terms TEXT,hints TEXT,owner TEXT,paused INTEGER DEFAULT 0,revision INTEGER DEFAULT 1,baseline TEXT,checked INTEGER DEFAULT 0,status TEXT DEFAULT '',last_alert INTEGER DEFAULT 0,UNIQUE(network,source,room,ranked,cutoff,topic,terms,hints));
 CREATE TABLE IF NOT EXISTS feed_decisions(network TEXT,key TEXT,matched INTEGER,PRIMARY KEY(network,key));
 CREATE TABLE IF NOT EXISTS feed_articles(network TEXT,source_id TEXT,url TEXT,event TEXT,title TEXT,summary TEXT,at INTEGER,PRIMARY KEY(network,source_id));
@@ -37,7 +37,10 @@ type FeedWatch struct {
 	Revision            int64  `json:"-"`
 	Baseline            string `json:"-"`
 	Evaluated           int64  `json:"-"`
-	Checked             int64
+	Checked             int64  // Last successful snapshot. Delivery relies on this timestamp.
+	LastAttempt         int64  `json:",omitempty"`
+	NextCheck           int64  `json:",omitempty"`
+	Failures            int
 	Status              string
 	LastAlert           int64
 	Error               string
@@ -50,7 +53,9 @@ func (w FeedWatch) Includes(item v1.FeedItem) bool {
 }
 
 func (s *Store) FeedWatches(ctx context.Context, source string, id int64) ([]FeedWatch, error) {
-	rows, err := s.QueryContext(ctx, `SELECT w.id,w.source,w.room,w.ranked,w.cutoff,w.topic,w.terms,w.hints,w.owner,w.paused,w.revision,w.baseline,w.checked,s.checked,w.status,w.last_alert,s.error,coalesce(json_extract(s.snapshot,'$.Name'),'') FROM feed_watches w JOIN feed_sources s USING(network,source)
+	rows, err := s.QueryContext(ctx, `SELECT w.id,w.source,w.room,w.ranked,w.cutoff,w.topic,w.terms,w.hints,w.owner,w.paused,w.revision,w.baseline,w.checked,s.checked,w.status,w.last_alert,s.error,coalesce(json_extract(s.snapshot,'$.Name'),''),
+	s.attempted,CASE WHEN w.paused=0 THEN s.due ELSE 0 END,s.failures
+	FROM feed_watches w JOIN feed_sources s USING(network,source)
 	WHERE w.network=? AND (?='' OR w.source=?) AND (?=0 OR w.id=?) ORDER BY w.id`, s.Network, source, source, id, id)
 	if err != nil {
 		return nil, err
@@ -59,7 +64,7 @@ func (s *Store) FeedWatches(ctx context.Context, source string, id int64) ([]Fee
 	out := []FeedWatch{}
 	for rows.Next() {
 		var w FeedWatch
-		if err := rows.Scan(&w.ID, &w.Source, &w.Room, &w.Ranked, &w.Cutoff, &w.Topic, &w.Terms, &w.Hints, &w.Owner, &w.Paused, &w.Revision, &w.Baseline, &w.Evaluated, &w.Checked, &w.Status, &w.LastAlert, &w.Error, &w.SourceName); err != nil {
+		if err := rows.Scan(&w.ID, &w.Source, &w.Room, &w.Ranked, &w.Cutoff, &w.Topic, &w.Terms, &w.Hints, &w.Owner, &w.Paused, &w.Revision, &w.Baseline, &w.Evaluated, &w.Checked, &w.Status, &w.LastAlert, &w.Error, &w.SourceName, &w.LastAttempt, &w.NextCheck, &w.Failures); err != nil {
 			return nil, err
 		}
 		out = append(out, w)
@@ -95,8 +100,8 @@ func (s *Store) SaveFeedWatch(ctx context.Context, w FeedWatch, snap v1.FeedSnap
 	snapshot, _ := json.Marshal(snap)
 	// Preserve a larger shared snapshot when adding a narrower watch. A due poll
 	// processes the new watch and refreshes the largest active cutoff.
-	_, err = tx.Exec(`INSERT INTO feed_sources(network,source,limit_n,snapshot,checked) VALUES(?,?,?,?,?)
-	ON CONFLICT(network,source) DO UPDATE SET due=0`, s.Network, w.Source, w.Cutoff, string(snapshot), now.UnixMilli())
+	_, err = tx.Exec(`INSERT INTO feed_sources(network,source,limit_n,snapshot,checked,attempted) VALUES(?,?,?,?,?,?)
+	ON CONFLICT(network,source) DO UPDATE SET due=0`, s.Network, w.Source, w.Cutoff, string(snapshot), now.UnixMilli(), now.UnixMilli())
 	if err != nil {
 		return 0, err
 	}
@@ -169,8 +174,8 @@ func (s *Store) DueFeeds(ctx context.Context, now time.Time) ([]FeedSource, erro
 	}
 	return out, rows.Err()
 }
-func (s *Store) FeedFailed(source, status string, next time.Time) error {
-	_, e := s.Exec("UPDATE feed_sources SET failures=failures+1,error=?,due=? WHERE network=? AND source=?", status, next.UnixMilli(), s.Network, source)
+func (s *Store) FeedFailed(source, status string, now, next time.Time) error {
+	_, e := s.Exec("UPDATE feed_sources SET failures=failures+1,error=?,attempted=?,due=? WHERE network=? AND source=?", status, now.UnixMilli(), next.UnixMilli(), s.Network, source)
 	return e
 }
 func (s *Store) FeedFetched(f FeedSource, snap v1.FeedSnapshot, now, next time.Time) error {
@@ -186,7 +191,7 @@ func (s *Store) FeedFetched(f FeedSource, snap v1.FeedSnapshot, now, next time.T
 			return err
 		}
 	}
-	_, err = tx.Exec("UPDATE feed_sources SET limit_n=?,snapshot=?,checked=?,due=?,failures=0,error='' WHERE network=? AND source=?", f.Limit, string(raw), now.UnixMilli(), next.UnixMilli(), s.Network, f.Source)
+	_, err = tx.Exec("UPDATE feed_sources SET limit_n=?,snapshot=?,checked=?,attempted=?,due=?,failures=0,error='' WHERE network=? AND source=?", f.Limit, string(raw), now.UnixMilli(), now.UnixMilli(), next.UnixMilli(), s.Network, f.Source)
 	if err != nil {
 		return err
 	}

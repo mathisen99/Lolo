@@ -216,5 +216,5 @@ func (s *session) modelTool(q *question, name string, a map[string]string) v1.To
 	if err != nil {
 		return v1.ToolResult{Status: "answer_unavailable"}
 	}
-	return v1.ToolResult{Status: "ok", Data: map[string]any{"default": d, "question": id, "agents": agents, "grants": grants, "supported_models": []string{modelpolicy.Sol, modelpolicy.Astra, modelpolicy.Luna, modelpolicy.Terra}}}
+	return v1.ToolResult{Status: "ok", Data: map[string]any{"default": d, "question": id, "agents": agents, "grants": grants, "supported_models": []string{modelpolicy.Sol, modelpolicy.Astra, modelpolicy.Astra63, modelpolicy.Luna, modelpolicy.Terra}}}
 }

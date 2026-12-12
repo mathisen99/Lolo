@@ -56,7 +56,7 @@ func (s *Set) Render(text string, observed []string) string {
 	}
 	if len(s.receipts) > 1 {
 		for _, link := range viewer.FindAllString(ircformat.PlainLinks(text), -1) {
-			if !slices.Contains(known, strings.TrimRight(link, ".,!?")) {
+			if !slices.Contains(known, ircformat.LinkToken(link)) {
 				return strings.Join(fallback, " · ")
 			}
 		}

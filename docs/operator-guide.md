@@ -14,6 +14,13 @@ mkdir -p bin
 
 This builds the IRC gateway, AI worker, local dashboard and optional Suno login helper.
 
+For MP3 hosting and game soundtracks, install FFmpeg on the worker’s `PATH` and build the optional downloader with a current Rust toolchain, Cargo and a C compiler.
+
+```sh
+cargo build --locked --release --manifest-path services/ai-worker/suno-downloader/Cargo.toml --target-dir bin/suno-build
+install -m 755 bin/suno-build/release/suno-downloader bin/suno-downloader
+```
+
 ### 2. Start the worker
 
 The worker needs `OPENAI_API_KEY` and `BOTBIN_TOKEN` to start, even for plain IRC chat. Create your own OpenAI API key and request a Botbin upload token with `paste:write` from your dashboard. A Botbin admin reviews the request. [OpenAI API keys](https://platform.openai.com/api-keys) · [Botbin dashboard](https://botbin.net/dashboard)
@@ -90,6 +97,8 @@ The optional systemd [user service](../deploy/systemd/lolo-worker.service) reads
 
 Mention Lolo’s current nick in a joined channel. Reply tags identify the parent message when the reply also mentions Lolo. AI conversation starts with a channel mention. The optional private owner-verification message is described under Rizon setup. [IRCv3 replies](https://ircv3.net/specs/client-tags/reply)
 
+You can address Lolo while replying to another participant. For example, `Mira: Lolo what do you think of this design?` asks Lolo to answer you. In `Mira: what do you think of Lolo’s design?`, the question is for Mira. The same distinction applies when the other nickname belongs to an ignored bot.
+
 After you tag Lolo, you can paste output or send a quick correction in the same channel without tagging it again. Lolo groups your lines in order and starts answering after 1.5 seconds of quiet from you. A continuous paste gets up to five seconds from the first tag. Tag Lolo again to start a separate question. If the combined text exceeds 8 KiB when encoded for the worker, the request ends with `question_too_long` in its activity log.
 
 Lolo treats the current mention as the question to answer. Earlier messages help when someone refers back to a speaker, link or topic. A new question can start its own discussion in the same room.
@@ -108,6 +117,8 @@ Progress has its own activity and token usage entries in the dashboard.
 
 The final answer uses up to three IRC messages. The worker checks the draft against the same IRC formatter used for delivery. If it exceeds the format, the model can publish a 24-hour Botbin paste or write a shorter answer. A single code block becomes a source file with its language extension and MIME type. An unrecognized or missing language label produces a plain text file. Explanations with code and answers with several examples retain their Markdown layout. A useful code sample, dataset or reference can accompany a self-contained answer as a companion paste. Its access rule inherits the overflow rule until the owner sets an override. If Botbin fails, the gateway sends the short version. [Botbin upload guide](https://botbin.net/commands)
 
+Follow-ups can reuse a Botbin paste from the current room’s conversation, a retrieved answer or a confirmed tool result. Lolo checks the exact, case-sensitive viewer link before sending it. If a draft mistypes a link after reading a paste, the worker can make one text-only correction within the remaining budget. Reusing the link leaves its original expiry unchanged.
+
 If the AI provider declines a request after Lolo has decided to answer, Lolo reports the refusal in IRC. Its activity log records the outcome as `provider_refusal`.
 
 ### Interactive pages and revisions
@@ -120,7 +131,7 @@ Revisions use the original viewer URL and expiry. Normal users request fresh app
 
 Ask “Lolo, make a pirate tavern theme in Scrimshaw” to get an instrumental track with a 24-hour Botbin player. For an existing track, ask “Lolo, can you play the score they just fixed?” Lolo can use a raw score link from the room and return a native player for that version. Each request can publish one player. The player synthesizes the score in the browser, with a live piano roll, instrument muting, and a copyable score. The `create_scrimshaw` permission defaults to normal on each network and uses the Botbin page publisher credentials. Requests use no Suno credits.
 
-Anyone with the `create_song` permission (normal by default) can ask for a sung or instrumental Suno track. Lolo uses the channel context for lyrics and style, requests a generation from the connected account, and shares links to available takes. If every take of an original song fails or Suno explicitly rejects its content, Lolo can try one new original brief with the same vocal or instrumental format. Both submissions can use credits. A still-processing or completed take keeps its link. A connection error with an uncertain submission stops the retry. Suno may make two takes and charges its normal generation credits. Lolo waits for finished takes and uploads them to Botbin as public MP3s. For MP3 hosting, install the `suno-downloader` and `botbin` executables on the worker service’s `PATH`. If a take is still processing when the wait expires or an upload fails, Lolo shares its Suno link. Links also appear in the requester's recent request status. The owner can change the tool's minimum role on each network.
+Anyone with the `create_song` permission (normal by default) can ask for a sung or instrumental Suno track. Lolo uses the channel context for lyrics and style, requests a generation from the connected account, and shares links to available takes. If every take of an original song fails or Suno explicitly rejects its content, Lolo can try one new original brief with the same vocal or instrumental format. Both submissions can use credits. A still-processing or completed take keeps its link. A connection error with an uncertain submission stops the retry. Suno may make two takes and charges its normal generation credits. Lolo waits for finished takes and uploads them to Botbin as public MP3s. The worker looks for `suno-downloader` beside its own executable first. It also checks the service’s `PATH` and then `~/.local/bin` for both the downloader and the configured `botbin` CLI. [Packaged installation](linux-packages.md#optional-tools) · [Source build](#1-build-the-programs) If a take is still processing when the wait expires or an upload fails, Lolo shares its Suno link. Links also appear in the requester's recent request status. The owner can change the tool's minimum role on each network.
 
 Lolo selects the newest eligible Suno flagship for text and audio-reference songs. MIDI uses v6-wild, which Suno requires for scores. For new songs, ask for a vocal gender, sounds to exclude, Weirdness and Style Influence (0–100), or Variety (0–4). Lolo can choose settings to fit the request. Ask for Max Mode by name to use its higher credit rate.
 
@@ -144,7 +155,7 @@ For an older answer without recorded sources, it can look for corroboration and 
 
 ### Request activity
 
-On GPT-6.2 Sol, 30-minute cache breakpoints cover the reusable instructions and selected channel history. The current question and timestamp come last. The roster and topic are available through the channel state tool. The model requires 1,024 matching prefix tokens, so short conversations can legitimately show zero cache usage. The OpenAI usage event records cache reads (`cached`) and writes (`cache_write`) in tokens. [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
+For routed GPT-6 family requests, 30-minute cache breakpoints cover the reusable instructions and selected channel history. The current question and timestamp come last. The roster and topic are available through the channel state tool. The model requires 1,024 matching prefix tokens, so short conversations can legitimately show zero cache usage. The OpenAI usage event records cache reads (`cached`) and writes (`cache_write`) in tokens. [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
 
 Open [AI activity](http://127.0.0.1:8787/?component=ai) for the asker, channel, sanitized question, queue and worker activity, tool names and bounded activity details, result counts and lookup durations, Botbin decisions, failures, and the reply lines actually sent. Expand a request to follow its chronological timeline. **All events** opens the underlying gateway log. Public AI question and reply text is searchable for 24 hours. The usage event totals all model calls. Tool events carry the round, call ID and outcome. Operational metadata lasts seven days. Other public messages follow the existing channel trace setting. Private message bodies and credentials stay excluded.
 
@@ -227,7 +238,7 @@ For example, ask `Lolo, why did you skip my question earlier today?` to look up 
 
 ## Model selection and research agents
 
-Lolo starts on Sol with medium reasoning. The gateway stores the owner’s per-network default in SQLite. Every question takes a snapshot, so changes in another channel apply to future questions. A metered Luna routing call interprets the authenticated mention before the main model starts.
+New networks start on Sol with medium reasoning. The gateway stores the owner’s per-network default in SQLite. Every question takes a snapshot, so changes in another channel apply to future questions. A metered Luna routing call interprets the authenticated mention before the main model starts.
 
 | Model | Normal and admin access for one question |
 |---|---|
@@ -235,10 +246,11 @@ Lolo starts on Sol with medium reasoning. The gateway stores the owner’s per-n
 | `gpt-6.1-terra` | None, low, medium |
 | `gpt-6.2-sol` | Low, medium |
 | `gpt-6.2-astra` | Owner allowance |
+| `gpt-6.3-astra` | Owner allowance |
 
-The verified owner can choose any supported combination. An owner-selected default authorizes that combination for the main answer. A named allowance can be manual or automatic. Allowances follow the verified network identity across channels. One question spends one use of a given allowance, including parallel agents and subsequent tool rounds. A definitive rejection releases the use when all associated submissions were rejected. An uncertain or pending submission retains it.
+All listed models support low, medium, high, xhigh and max. Luna and Terra also support none. The verified owner can choose any supported combination. An owner-selected default authorizes that combination for the main answer. A named allowance can be manual or automatic. Allowances follow the verified network identity across channels. One question spends one use of a given allowance, including parallel agents and subsequent tool rounds. A definitive rejection releases the use when all associated submissions were rejected. An uncertain or pending submission retains it.
 
-For example, the owner can say “Lolo, allow Mira to request Astra medium for five questions”, “Lolo, revoke Mira’s Astra medium allowance”, or “Lolo, make Terra medium your default”. A channel member can say “Lolo, use Luna high for this answer”. The model interprets these requests in context.
+For example, the owner can say “Lolo, allow Mira to request Astra medium for five questions”, “Lolo, revoke Mira’s Astra medium allowance”, or “Lolo, make `gpt-6.3-astra` with medium reasoning your default”. For one question, “Astra” still selects 6.2. Specify “Astra 6.3” to request the newer model. A channel member can say “Lolo, use Luna high for this answer”. The model interprets these requests in context.
 
 The main agent can delegate focused research, inspect the findings and assign follow-up work. Normal and admin requests get two child launches in total, one level deep. Autonomous research uses Luna. Other child models require the asker’s explicit choice and the same model permissions. Children can read public sources and run offline Python within the asker’s tool access. Findings, source links and verification receipts go back to the main agent for the IRC answer.
 
@@ -278,7 +290,7 @@ Each Python call gets a fresh scratch directory, a 15-second runtime, a 384 MiB 
 
 Anyone with the `read_feed` permission can ask Lolo to read a public RSS or Atom feed once. Admins and the owner can set up ongoing watches through channel mentions. For example, “Lolo, when an AI or LLM story enters Hacker News’s top 10, post it to #your-channel.” A watch uses the first 1–50 publisher positions, with 10 as the default. Hacker News uses its official ranked list. For RSS and Atom, ranked watch setup checks that the publisher describes a ranking in its feed metadata. An ordinary news feed uses its published sequence.
 
-Each watch has its own source, topic and destination on the current IRC network. The destination must be a joined, permitted channel. Setup confirms a watch ID and quietly records the current list unless you ask for current matches. Ask Lolo to list, inspect, edit, pause, resume or remove a watch by ID. Inspection includes the last successful source check, last written alert, source errors and classification deferrals. Resuming takes a fresh quiet baseline. [Hacker News API](https://github.com/HackerNews/API#new-top-and-best-stories)
+Each watch has its own source, topic and destination on the current IRC network. The destination must be a joined, permitted channel. Setup confirms a watch ID and quietly records the current list unless you ask for current matches. Ask Lolo to list, inspect, edit, pause, resume or remove a watch by ID. Inspection distinguishes the latest attempt from the last successful fetch. It shows consecutive failures, the next scheduled check, the last written alert, source errors and classification deferrals. Resuming takes a fresh quiet baseline. [Hacker News API](https://github.com/HackerNews/API#new-top-and-best-stories)
 
 A Hacker News watch posts a matching story once it has at least **30 points** and is within the watch’s rank cutoff on the same check. Lolo checks scores again on each poll, even when the list order stays the same. One-off reads and the channel’s feed archive include lower-scoring stories.
 
@@ -294,7 +306,9 @@ An admin or owner can say **“Lolo, monitor @ExampleDev on X and notify us when
 
 Each alert contains the platform, author, a short excerpt, and a direct link to the matching post. Authored replies and quote commentary are eligible. Reposts and media-only updates are skipped. The watch reads up to 50 recent authored posts per check by default. Busy accounts can outgrow that window between polls or during an outage. Both platforms read at most three timeline pages per check. The gateway deduplicates by public account and post ID per destination. Account-watch text stays out of the searchable news archive and its embeddings.
 
-Background checks and alerts use only free services. X watches read the public FxTwitter feed and Bluesky watches read the public Bluesky API. Neither requires credentials. Lolo honors rate limits and retries temporary failures. A third-party feed can lag or omit posts. [FxTwitter API](https://api.fxtwitter.com/2/openapi.json) · [Bluesky public author feeds](https://docs.bsky.app/docs/api/app-bsky-feed-get-author-feed)
+If FxTwitter’s profile lookup returns a missing profile or a server error, a saved X watch can verify its pinned account ID against public posts on that account’s timeline. A protected or conflicting profile stops the check. Failed X checks retry after 5 minutes, then 10, then every 15 minutes. A longer delay requested by the provider takes precedence.
+
+Background account checks use public endpoints and local term matching. X watches read the public FxTwitter feed and Bluesky watches read the public Bluesky API. Neither requires credentials. Lolo honors rate limits and retries temporary failures. A third-party feed can lag or omit posts. [FxTwitter API](https://api.fxtwitter.com/2/openapi.json) · [Bluesky public author feeds](https://docs.bsky.app/docs/api/app-bsky-feed-get-author-feed)
 
 Lolo uses its normal chat model when you ask it to set up or edit a watch. It saves topic words, phrases and aliases. The gateway then checks those alternatives locally against up to 1,740 UTF-8 bytes of each observed post. Matching ignores case and punctuation and uses whole words. An empty set of alternatives uses the literal topic. A watch with no topic includes every eligible post. You can ask Lolo to inspect or edit the terms if it misses a way the author describes an update. Social polling, matching and alert delivery make zero paid API calls.
 

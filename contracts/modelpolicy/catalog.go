@@ -6,9 +6,10 @@ import "slices"
 const (
 	Sol          = "gpt-6.2-sol"
 	Astra        = "gpt-6.2-astra"
+	Astra63      = "gpt-6.3-astra"
 	Terra        = "gpt-6.1-terra"
 	Luna         = "gpt-6-luna"
-	PriceVersion = "2026-11-29"
+	PriceVersion = "2026-12-11"
 )
 
 type Profile struct {
@@ -17,7 +18,13 @@ type Profile struct {
 }
 type Rates struct{ Input, Cached, Output int64 }
 
-var catalog = map[string]Rates{Sol: {2000, 100, 10000}, Astra: {8000, 400, 40000}, Terra: {1000, 50, 5000}, Luna: {100, 10, 500}}
+var catalog = map[string]Rates{
+	Sol:     {2000, 100, 10000},
+	Astra:   {8000, 400, 40000},
+	Astra63: {8000, 400, 40000}, // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+	Terra:   {1000, 50, 5000},
+	Luna:    {100, 10, 500},
+}
 
 func Price(model string) (Rates, bool) { r, ok := catalog[model]; return r, ok }
 func Default() Profile                 { return Profile{Sol, "medium"} }
@@ -33,7 +40,7 @@ func (p Profile) Valid() bool {
 	return slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, p.Effort)
 }
 func (p Profile) Ordinary() bool {
-	return p.Valid() && (p.Model == Luna || p.Model != Astra && slices.Contains([]string{"none", "low", "medium"}, p.Effort))
+	return p.Valid() && (p.Model == Luna || p.Model != Astra && p.Model != Astra63 && slices.Contains([]string{"none", "low", "medium"}, p.Effort))
 }
 
 type Limits struct {

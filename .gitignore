@@ -15,3 +15,4 @@ owner.pass
 /.aws/
 /.codex/
 /.agents/
+/services/ai-worker/suno-downloader/target/

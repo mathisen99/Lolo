@@ -19,6 +19,8 @@ func (s *session) answerSources(j toolJob, id string) v1.ToolResult {
 	if err != nil {
 		return v1.ToolResult{Status: "unavailable"}
 	}
-	return v1.ToolResult{Status: "ok", Count: len(answer.URLs), SourceURLs: answer.URLs,
+	links := observedBotbinLinks(answer.Text)
+	q.knownLinks = append(q.knownLinks, links...)
+	return v1.ToolResult{Status: "ok", Count: len(answer.URLs), SourceURLs: answer.URLs, ResourceURLs: links,
 		Data: map[string]string{"message_id": answer.MessageID, "answer_excerpt": answer.Text}}
 }

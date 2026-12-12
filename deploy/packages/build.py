@@ -31,6 +31,10 @@ def stage_files(usr):
         install(ROOT / module / ".env.example", usr / f"share/lolo/examples/{component}.env")
     install(ROOT / "services/ai-worker/python/requirements.txt", usr / "share/lolo/python/requirements.txt")
 
+    # Optional helper. Keep Cargo build products out of the system package.
+    for name in ("Cargo.toml", "Cargo.lock", "src/main.rs"):
+        install(ROOT / "services/ai-worker/suno-downloader" / name, usr / "share/lolo/suno-downloader" / name)
+
     units = usr / "lib/systemd/user"
     for template in sorted((ROOT / "deploy/systemd").glob("*.service")):
         dest = units / template.name

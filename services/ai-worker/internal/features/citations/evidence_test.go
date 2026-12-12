@@ -44,3 +44,22 @@ func TestOmitUnlinksOnlyRejectedCitations(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPasteEvidenceAndRevision(t *testing.T) {
+	const read = "https://botbin.net/paste/AbcDeF123456"
+	const other = "https://botbin.net/paste/AbcDef123456"
+	sources := Set{read: true}
+	for _, text := range []string{read, read + ";", read + "/", "**" + read + "**", "[source](" + read + ")"} {
+		if sources.UnverifiedPaste(text, nil) {
+			t.Error("unexpected revision for", text)
+		}
+	}
+	if !sources.UnverifiedPaste("[source]("+other+")", nil) || sources.UnverifiedPaste(other, []string{other}) ||
+		(Set{"https://example.org/": true}).UnverifiedPaste(other, nil) {
+		t.Fatal("expected revision only for a mismatch with paste evidence")
+	}
+	links, _ := sources.Select(nil, []string{read + "**", read + "/", other})
+	if !slices.Equal(links, []string{read}) {
+		t.Fatal(links)
+	}
+}

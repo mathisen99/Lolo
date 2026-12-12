@@ -70,11 +70,30 @@ func withMP3[T any](ctx context.Context, songURL string, use func(string) (T, er
 	return use(files[0])
 }
 
+// Source builds may keep the bundled downloader next to the worker. Preserve
+// existing service PATH installations and support a per-user Cargo install.
+func hostingExecutable(bin string) string {
+	if bin == "suno-downloader" {
+		if exe, err := os.Executable(); err == nil {
+			if file, err := exec.LookPath(filepath.Join(filepath.Dir(exe), bin)); err == nil {
+				return file
+			}
+		}
+	}
+	if file, err := exec.LookPath(bin); err == nil {
+		return file
+	}
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		return filepath.Join(home, ".local", "bin", bin)
+	}
+	return bin
+}
+
 func runHostingCommand(ctx context.Context, dir, bin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(ctx, hostingExecutable(bin), args...)
 	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "TMPDIR="+dir)
 	cmd.WaitDelay = 10 * time.Second

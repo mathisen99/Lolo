@@ -2,15 +2,18 @@ package irc
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"lolo.local/contracts/toolspec"
-	v1 "lolo.local/contracts/v1"
+	"lolo.local/irc-gateway/internal/feedwatch"
+	"lolo.local/irc-gateway/internal/state"
 )
 
 func TestSocialWatchBinaryChannelReplay(t *testing.T) {
@@ -77,13 +80,64 @@ func TestSocialWatchBinaryChannelReplay(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{output}, "usage": map[string]int{"input_tokens": 60, "output_tokens": 25}})
 	}))
 	defer api.Close()
-	buildFixtureWorker(t, source, api.URL, "")
+	// Use the worker's real account reader. On subsequent polls the profile
+	// endpoint fails but the pinned timeline has a verified public author.
+	var timelines atomic.Int32
+	fx := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/2/profile/fixture":
+			fmt.Fprint(w, `{"code":200,"user":{"id":"123","screen_name":"fixture","protected":false}}`)
+		case "/2/profile/id:123":
+			http.NotFound(w, r)
+		case "/2/profile/id:123/statuses":
+			if timelines.Add(1) == 1 {
+				fmt.Fprint(w, `{"code":200,"results":[]}`)
+				return
+			}
+			fmt.Fprintf(w, `{"code":200,"results":[{"type":"status","id":"99","text":"Reset landed.","created_timestamp":%d,"author":{"id":"123","screen_name":"fixture","protected":false}}]}`, time.Now().Unix())
+		default:
+			t.Error("unexpected provider path", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer fx.Close()
+	buildFixtureWorker(t, source, api.URL, "", fixtureReplacement{"internal/features/socialfeed/x.go", "https://api.fxtwitter.com/2/profile/", fx.URL + "/2/profile/"})
 	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
-		s.g.Worker = &scriptedFeed{Worker: s.g.Worker, lists: map[string]v1.FeedSnapshot{"x:fixture": {AccountSource: "x:id:123", Name: "X @fixture"}}}
 		out, _ := ask("Tester", "#fixture", askText)
 		w, err := s.g.DB.FeedWatches(t.Context(), "x:id:123", 0)
 		if rounds.Load() != 4 || !strings.Contains(out, "watch 1") || err != nil || len(w) != 1 || w[0].Room != "#fixture" || w[0].Topic != "news about resets" {
 			t.Fatal(out, w, err, rounds.Load())
+		}
+		poller := feedwatch.Poller{DB: s.g.DB, Worker: s.g.Worker.(feedwatch.Worker)}
+		now := time.Now()
+		for i := range 2 {
+			if err := poller.Poll(t.Context(), now.Add(time.Duration(i)*6*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.deliverFeed(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case packet := <-s.w.aiOut:
+				if i != 0 || packet.line != "PRIVMSG #fixture :\x02X @fixture\x02 · Reset landed. | https://x.com/fixture/status/99" {
+					t.Fatal("wrong or duplicate alert", packet.line)
+				}
+				if ok, err := packet.before(); !ok || err != nil {
+					t.Fatal(ok, err)
+				}
+				if err := packet.written(); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if i == 0 {
+					t.Fatal("missing alert during profile failure")
+				}
+			}
+		}
+		result := modelChoice(t, s, "#fixture", "tester!u@fixture", toolspec.TaskActivity.Name, map[string]string{"view": "inspect", "scope": "self", "query": "", "reference": "", "offset": ""})
+		activity, ok := result.Data.(state.TaskActivity)
+		if !ok || activity.Tools[toolspec.FeedWatches.Name] != 1 || timelines.Load() != 3 || rounds.Load() != 4 {
+			t.Fatal("unexpected watch activity", result, timelines.Load(), rounds.Load())
 		}
 	})
 }

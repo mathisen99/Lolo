@@ -41,14 +41,17 @@ func (g *Generator) explainVerificationGap(ctx context.Context, q v1.Request, re
 	return reply
 }
 
-// Preserve the reasoning behind the conclusion when the initial answer needs
-// more than three IRC lines but the question has exhausted its tool rounds.
-func (g *Generator) compactFinal(ctx context.Context, q v1.Request, reply v1.Reply, p responses.ResponseNewParams, evidence mathEvidence, sources citations.Set) v1.Reply {
+const compactDraft = "Your draft will not fit IRC. Rewrite it as at most three short IRC lines. Keep the evidence the speaker asked for, including requested source links, concrete quantities, units and limitations. Drop background and decorative emphasis before dropping the figures."
+const correctPaste = "A Botbin paste URL in the draft does not match the observed links. Preserve the answer in the recipient's language and fit it into three IRC lines. Copy the exact relevant viewer URL from the successful tool results, including the case of its ID. Omit the link if the evidence is ambiguous."
+
+// One text-only pass. Preserve the original answer for the gateway's normal
+// delivery checks if the revision fails, exceeds the limit or loses evidence.
+func (g *Generator) reviseFinal(ctx context.Context, q v1.Request, reply v1.Reply, p responses.ResponseNewParams, evidence mathEvidence, sources citations.Set, instruction string) v1.Reply {
 	if len(p.Tools) > 0 {
 		p.ToolChoice.OfToolChoiceMode = sdk.Opt(responses.ToolChoiceOptionsNone)
 	}
 	p.MaxOutputTokens = sdk.Int(512)
-	p.Input.OfInputItemList = append(p.Input.OfInputItemList, responses.ResponseInputItemParamOfMessage("Your draft will not fit IRC. Rewrite it as at most three short IRC lines. Keep the evidence the speaker asked for, including requested source links, concrete quantities, units and limitations. Drop background and decorative emphasis before dropping the figures.", "developer"))
+	p.Input.OfInputItemList = append(p.Input.OfInputItemList, responses.ResponseInputItemParamOfMessage(instruction, "developer"))
 	resp, err := g.answerResponse(ctx, &reply, p)
 	if err != nil {
 		if responsetext.IsRefusal(err) {

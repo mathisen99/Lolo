@@ -219,6 +219,17 @@ PRAGMA user_version=2;`); err != nil {
 	if _, err = tx.Exec(exchangeSchema + pageRequestSchema + requestEventIndex + caseMappingSchema + reminderSchema + schedulesSchema + noteSchema + channelAdminsSchema + channelRulesSchema + revisionSchema + answerSourcesSchema + gameJobSchema + taskMessageSchema + feedSchema + newsSchema + tradingSchema); err != nil {
 		return err
 	}
+	// Older gateways recorded only successes. Do not invent a time for a failed poll.
+	var hasAttempt bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('feed_sources') WHERE name='attempted')").Scan(&hasAttempt); err != nil {
+		return err
+	}
+	if !hasAttempt {
+		if _, err = tx.Exec(`ALTER TABLE feed_sources ADD COLUMN attempted INTEGER NOT NULL DEFAULT 0;
+			UPDATE feed_sources SET attempted=checked WHERE failures=0`); err != nil {
+			return err
+		}
+	}
 	if err = tx.QueryRow("SELECT secret FROM memory_key WHERE id=1").Scan(&s.memoryKey); err != nil {
 		return err
 	}

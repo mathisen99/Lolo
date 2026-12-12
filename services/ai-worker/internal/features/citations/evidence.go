@@ -68,11 +68,36 @@ func (s Set) Select(chosen []string, printed []string) (verified, rejected []str
 		}
 	}
 	for _, link := range printed {
+		if candidate := strings.TrimSuffix(ircformat.LinkToken(link), "/"); !s[link] && v1.PasteViewerURL(candidate) {
+			link = candidate
+		}
 		if s[link] && !slices.Contains(verified, link) {
 			verified = append(verified, link)
 		}
 	}
 	return verified, rejected
+}
+
+// A draft can mistype the case-sensitive ID even after reading the right
+// paste. Only request a correction when there is actual paste evidence.
+// Other shared links and current publication receipts remain valid too.
+func (s Set) UnverifiedPaste(text string, observed []string) bool {
+	if len(s) == 0 || !strings.Contains(text, "botbin.net/paste/") {
+		return false
+	}
+	for _, link := range attachment.Links(ircformat.PlainLinks(text)) {
+		link = strings.TrimSuffix(ircformat.LinkToken(link), "/")
+		if !strings.HasPrefix(link, "https://botbin.net/paste/") || s[link] || slices.Contains(observed, link) {
+			continue
+		}
+		for source := range s {
+			if v1.PasteViewerURL(source) {
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
 
 var linkToken = regexp.MustCompile("[(<\\x60]?https?://[^\\s<>\"\\x60]+[>\\x60]?")
