@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go services and contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: |
+            go.work.sum
+            services/*/go.sum
+
+      - name: Check Go formatting
+        shell: bash
+        run: |
+          files=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+          if [[ -n "$files" ]]; then
+            printf 'Run gofmt on these files\n%s\n' "$files"
+            exit 1
+          fi
+
+      - name: Verify, vet and build each module independently
+        env:
+          GOWORK: "off"
+        run: |
+          for module in contracts services/irc-gateway services/ai-worker; do
+            echo "Checking $module"
+            (
+              cd "$module"
+              go mod tidy -diff
+              go mod verify
+              go vet ./...
+              go build ./...
+            )
+          done
+
+      - name: Run race tests and check the embedded source snapshot
+        run: go test -race ./contracts/... ./services/irc-gateway/... ./services/ai-worker/...
+
+      - name: Replay IRC conversations with local providers
+        run: |
+          export LOLO_REPLAY_WORKER_SOURCE="$PWD/services/ai-worker"
+          export LOLO_REPLAY_NEWS_WORKER_SOURCE="$LOLO_REPLAY_WORKER_SOURCE"
+          export LOLO_REPLAY_TRADING_WORKER_SOURCE="$LOLO_REPLAY_WORKER_SOURCE"
+          export LOLO_REPLAY_FILES_WORKER_SOURCE="$LOLO_REPLAY_WORKER_SOURCE"
+          export LOLO_REPLAY_OWNER_WORKER_SOURCE="$LOLO_REPLAY_WORKER_SOURCE"
+          export LOLO_REPLAY_SONG_WORKER_SOURCE="$LOLO_REPLAY_WORKER_SOURCE"
+          go test -count=1 -run 'BinaryChannelReplay$' ./services/irc-gateway/internal/irc
+
+  rust:
+    name: Rust downloader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run downloader tests
+        working-directory: services/ai-worker/suno-downloader
+        run: cargo test --locked

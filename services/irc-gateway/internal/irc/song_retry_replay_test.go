@@ -181,7 +181,7 @@ func TestSongRetryBinaryChannelReplay(t *testing.T) {
 	}
 	buildFixtureWorker(t, source, api.URL, "",
 		fixtureReplacement{"internal/features/suno/account.go", `const Endpoint = "https://api.suno.com/mcp"`, fmt.Sprintf("const Endpoint = %q", provider.URL)},
-		fixtureReplacement{"internal/features/suno/hosting.go", `exec.CommandContext(ctx, bin, args...)`, `exec.CommandContext(ctx, "/usr/bin/false")`})
+		fixtureReplacement{"internal/features/suno/hosting.go", `exec.CommandContext(ctx, hostingExecutable(bin), args...)`, `exec.CommandContext(ctx, "/usr/bin/false")`})
 	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "XDG_CONFIG_HOME=" + conf, "XDG_CACHE_HOME=" + conf, "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
 		if _, err := s.g.DB.Exec("DELETE FROM tool_policy WHERE network=? AND rule=?", s.g.DB.Network, toolspec.Song.Name); err != nil {
 			t.Fatal(err)

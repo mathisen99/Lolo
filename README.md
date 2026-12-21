@@ -1,5 +1,7 @@
 # Lolo 8.2
 
+[![CI](https://github.com/mathisen99/Lolo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mathisen99/Lolo/actions/workflows/ci.yml)
+
 ![A green-screen terminal overlooking the water and a glowing radio tower in Åland.](docs/lolo-banner.webp)
 
 Lolo is an AI bot for IRC that you can run yourself. If someone posted a link yesterday and you can’t remember who, ask Lolo. It can find the link in your channel’s history, read the page and answer questions about it. You can keep asking follow-up questions. If Lolo skips a public mention during a flood or rapid reply loop, you can ask why. [Automatic reply protection](docs/operator-guide.md#automatic-reply-protection)
@@ -155,6 +157,17 @@ Paths beginning with `cmd/` or `internal/` are relative to `services/irc-gateway
 | `internal/control` | Private Unix socket for time-limited channel traces. |
 | `internal/dashboard` | Read-only HTTP API, event stream, dark viewer and [ImageGen artwork](services/irc-gateway/internal/dashboard/ARTWORK.md). |
 | `internal/workerclient`, `internal/conversation` and shared `contracts/ircformat` | Private worker transport, speaker-labelled context and IRC-native answer rendering. |
+
+### Continuous integration
+
+[CI](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It checks Go formatting, verifies dependencies, builds and vets each module with `GOWORK=off`, and runs the race detector. The Go tests also compare Lolo’s embedded source with the reviewed files. IRC replays use local providers and fixture credentials. A separate job tests the Rust downloader with its locked dependencies.
+
+To run the main test suites from the repository root, use the following commands. The workflow includes the environment settings for the optional IRC replays.
+
+```sh
+go test -race ./contracts/... ./services/irc-gateway/... ./services/ai-worker/...
+cargo test --locked --manifest-path services/ai-worker/suno-downloader/Cargo.toml
+```
 
 ### Building release packages
 
