@@ -25,7 +25,7 @@ What you can ask for depends on which services are connected and what your IRC r
 
 - [**Chat**](docs/operator-guide.md#conversation-and-memory). Ask what you missed, count mentions of a topic or have Lolo answer someone else’s question. After you tag Lolo, it waits 1.5 seconds for a correction or pasted lines from you in the same channel. It remembers your reply preferences. It can check the roster, topic, WHOIS, bot owner or time in another city. The owner can grant admin rights for a single channel, where that admin can set standing reply rules. [Channel rules](docs/operator-guide.md#channel-rules)
 - [**Reminders and notes**](docs/operator-guide.md#reminders). Remind yourself or a friend at a set time, on a schedule or on their next join. Move or cancel a reminder, keep personal notes or share bookmarks the channel can look up later.
-- [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Admins can follow topics or public accounts on X and Bluesky and check when a watch last succeeded or will retry.
+- [**News**](docs/operator-guide.md#news-feeds-and-ranked-lists). Read RSS, Atom or Hacker News and search past stories. Find a feed alert and its link in the channel where Lolo posted it. Admins can follow topics or public accounts on X and Bluesky and check when a watch last succeeded or will retry.
 - **Market prices and paper trading.** Ask for a quote, go long or short with a stop loss, or play a one-minute crypto round. Your first game action opens a persistent $10,000 account for that channel. Weekly standings rank gains and all-time standings rank total wealth. [Rules and playable assets](docs/operator-guide.md#paper-trading-and-market-prices)
 
 ### Looking things up

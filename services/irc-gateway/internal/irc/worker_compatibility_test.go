@@ -184,3 +184,48 @@ func buildFixtureWorker(t *testing.T, source, endpoint, init string, extra ...fi
 	}
 	t.Setenv("LOLO_LIVE_WORKER_BINARY", binary)
 }
+
+func TestRoutingRecoveryBinaryChannelReplay(t *testing.T) {
+	source := os.Getenv("LOLO_REPLAY_WORKER_SOURCE")
+	if source == "" {
+		t.Skip("requires local worker source for isolated binary replay")
+	}
+	const followup = "Lolo and what if each model has its own specialty?"
+	var calls atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Input json.RawMessage }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !strings.Contains(string(req.Input), followup) {
+			t.Error("missing follow-up", err)
+		}
+		var text string
+		switch calls.Add(1) {
+		case 1:
+			// A connection lost before the provider returned a decision.
+			panic(http.ErrAbortHandler)
+		case 2:
+			text = `{"invited_responder":"Lolo","choices":null,"basis":"Direct question","recipient":{"kind":"asker"}}`
+		case 3:
+			text = `{"answer":"You would still need a router.","summary":"Use a router.","source_urls":[],"show_sources":false}`
+		default:
+			t.Error("unexpected extra request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		msg := map[string]any{"type": "message", "content": []any{map[string]string{"type": "output_text", "text": text}}}
+		json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{msg}, "usage": map[string]int{"input_tokens": 60, "output_tokens": 25}})
+	}))
+	defer api.Close()
+	buildFixtureWorker(t, source, api.URL, "")
+	withLiveAgentEnv(t, []string{"OPENAI_API_KEY=fixture", "BOTBIN_TOKEN=fixture", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1"}, func(s *session, ask liveMention) {
+		out, _ := ask("Tester", "#fixture", followup)
+		if out != "privmsg #fixture :tester: you would still need a router." || calls.Load() != 3 {
+			t.Fatal(out, calls.Load())
+		}
+		result := modelChoice(t, s, "#fixture", "tester!u@fixture", toolspec.TaskActivity.Name, map[string]string{"view": "inspect", "scope": "self", "query": "", "reference": "", "offset": ""})
+		activity, ok := result.Data.(state.TaskActivity)
+		if !ok || activity.ProviderCalls != 3 || activity.ToolStarts != 0 || activity.InputTokens != 120 || activity.OutputTokens != 50 {
+			t.Fatal(result)
+		}
+	})
+}

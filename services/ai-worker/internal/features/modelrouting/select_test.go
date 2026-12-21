@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	sdk "github.com/openai/openai-go/v3"
@@ -176,5 +177,35 @@ func TestDeliveryToPrefixRequiresGroundedDirection(t *testing.T) {
 		if err != nil || route.Silent || route.ReplyTo != tc.want {
 			t.Fatal(tc, route, err)
 		}
+	}
+}
+
+func TestRoutingTransientFailureBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		code, want int
+		delay      string
+	}{
+		{"persistent outage", 503, 2, ""},
+		{"bad request", 400, 1, ""},
+		{"rate limit", 429, 1, ""},
+		{"provider backoff", 503, 1, "60"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Retry-After", tc.delay)
+				w.WriteHeader(tc.code)
+				w.Write([]byte(`{"error":{"message":"fixture"}}`))
+			}))
+			defer api.Close()
+			client := sdk.NewClient(option.WithAPIKey("fixture"), option.WithBaseURL(api.URL+"/"), option.WithMaxRetries(0))
+			route, usage, err := Select(t.Context(), client, v1.Request{Bot: "Lolo", Participation: true})
+			if err == nil || route.Silent || int(calls.Load()) != tc.want || int(usage.Rounds) != tc.want {
+				t.Fatal(err, route, usage, calls.Load())
+			}
+		})
 	}
 }

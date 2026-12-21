@@ -136,7 +136,23 @@ func TestSocialWatchFromAccountSetupToTopicAlerts(t *testing.T) {
 	if len(n) != 2 || n[0].Room != "#news" || n[1].Room != "#news" || f.calls != 0 {
 		t.Fatal("saved alias and distinct-post matches", n, f.calls)
 	}
-	for _, id := range []string{"115", "113"} {
+	archived := func(room string, want int) {
+		t.Helper()
+		page, err := g.DB.Recall(t.Context(), state.MemoryQuery{
+			Room: room, Person: "bot", Nick: "lolo", Topic: "starts over",
+			Until: time.Now().Add(time.Second),
+		})
+		if err != nil || page.Total != want || len(page.Matches) != want {
+			t.Fatal("wrong number of archived alerts", room, page, err)
+		}
+		for i, line := range page.Matches {
+			id := []string{"115", "113"}[want-1-i]
+			if line.Speaker != "Lolo" || line.MessageID == "" || line.Text != "X @fixture · Everything starts over tonight | https://x.com/fixture/status/"+id {
+				t.Fatal("wrong archived alert", line)
+			}
+		}
+	}
+	for i, id := range []string{"115", "113"} {
 		if e := s.deliverFeed(t.Context()); e != nil {
 			t.Fatal(e)
 		}
@@ -148,9 +164,12 @@ func TestSocialWatchFromAccountSetupToTopicAlerts(t *testing.T) {
 			if ok, e := pkt.before(); e != nil || !ok {
 				t.Fatal(ok, e)
 			}
+			archived("#news", i)
 			if e := pkt.written(); e != nil {
 				t.Fatal(e)
 			}
+			archived("#news", i+1)
+			archived("#else", 0)
 		default:
 			t.Fatal("missing packet")
 		}
@@ -163,6 +182,7 @@ func TestSocialWatchFromAccountSetupToTopicAlerts(t *testing.T) {
 	g.DB = reopened
 	p.DB = reopened
 	poll()
+	archived("#news", 2)
 	if n := notices(); len(n) != 0 || f.calls != 0 {
 		t.Fatal("duplicate on repeat", n, f.calls)
 	}

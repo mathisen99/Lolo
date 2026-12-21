@@ -71,6 +71,17 @@ func TestSocialWatchBinaryChannelReplay(t *testing.T) {
 				t.Error("model did not receive saved watch")
 			}
 			output = msg(map[string]any{"answer": "Watch 1 is active for reset updates.", "summary": "Saved.", "source_urls": []string{}, "show_sources": false})
+		case 5:
+			output = msg(map[string]any{"invited_responder": "Lolo", "choices": nil, "basis": "Direct follow-up", "recipient": map[string]string{"kind": "asker"}})
+		case 6:
+			args, _ := json.Marshal(map[string]string{"scope": "channel", "speaker": "Lolo", "keywords": "reset landed", "view": "newest", "from": "", "through": "", "zone": "", "offset": ""})
+			output = map[string]string{"type": "function_call", "name": toolspec.History.Name, "call_id": "find", "arguments": string(args)}
+		case 7:
+			const link = "https://x.com/fixture/status/99"
+			if !strings.Contains(string(req.Input), "X @fixture · Reset landed. | "+link) {
+				t.Error("missing delivered alert in history results")
+			}
+			output = msg(map[string]any{"answer": "Reset landed. " + link, "summary": "Reset landed.", "source_urls": []string{link}, "show_sources": true})
 		default:
 			t.Error("unexpected round")
 			w.WriteHeader(400)
@@ -138,6 +149,15 @@ func TestSocialWatchBinaryChannelReplay(t *testing.T) {
 		activity, ok := result.Data.(state.TaskActivity)
 		if !ok || activity.Tools[toolspec.FeedWatches.Name] != 1 || timelines.Load() != 3 || rounds.Load() != 4 {
 			t.Fatal("unexpected watch activity", result, timelines.Load(), rounds.Load())
+		}
+		out, _ = ask("Tester", "#fixture", "Lolo, find your reset alert in this channel's history and give me its link.")
+		if !strings.Contains(out, "https://x.com/fixture/status/99") || rounds.Load() != 7 {
+			t.Fatal("missing alert link", out, rounds.Load())
+		}
+		result = modelChoice(t, s, "#fixture", "tester!u@fixture", toolspec.TaskActivity.Name, map[string]string{"view": "inspect", "scope": "self", "query": "", "reference": "", "offset": ""})
+		activity, ok = result.Data.(state.TaskActivity)
+		if !ok || activity.Tools[toolspec.History.Name] != 1 || activity.ToolStarts != 1 || activity.ProviderCalls != 3 {
+			t.Fatal("unexpected history activity", result)
 		}
 	})
 }

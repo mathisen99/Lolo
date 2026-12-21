@@ -2,6 +2,7 @@ package irc
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"strconv"
 	"strings"
@@ -132,6 +133,10 @@ func (s *session) deliverFeed(ctx context.Context) error {
 		if line == "" {
 			continue
 		}
+		// The writer runs separately from the IRC session. Capture the sender
+		// and filter the actual formatted excerpt, never the full feed item.
+		nick, nickKey := s.nick, s.fold(s.nick)
+		body := s.g.Trace.ChatText(strings.TrimPrefix(line, "PRIVMSG "+n.Room+" :"))
 		p := aiPacket{
 			ctx: ctx, line: line,
 			before: func() (bool, error) {
@@ -147,8 +152,15 @@ func (s *session) deliverFeed(ctx context.Context) error {
 			},
 			unsent: func() error { return s.g.DB.ReleaseFeed(n) },
 			written: func() error {
-				if e := s.g.DB.FeedWritten(n, time.Now()); e != nil {
+				now := time.Now()
+				if e := s.g.DB.FeedWritten(n, now); e != nil {
 					return e
+				}
+				if body != "" {
+					s.remember(n.Room, nickKey, "", now, v1.Line{
+						Speaker: nick, Person: "bot", MessageID: rand.Text(),
+						Time: now.UTC().Format(time.RFC3339Nano), Text: body,
+					})
 				}
 				summary := fmt.Sprintf("Wrote news alert for watch %d", n.Watch)
 				if n.Source == v1.HackerNewsTop {

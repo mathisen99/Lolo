@@ -98,9 +98,10 @@ func (s *session) prepareHistory(j toolJob, a map[string]string) (historyRead, v
 		}
 		if nick := a["speaker"]; nick != "" {
 			search.Nick = s.fold(nick)
-			if mask := s.members[j.q.key][search.Nick]; mask != "" {
+			if search.Nick == s.fold(s.nick) {
+				search.Person = "bot"
+			} else if mask := s.members[j.q.key][search.Nick]; mask != "" {
 				search.Person = s.g.DB.MemoryPerson(j.q.key, mask)
-
 			}
 		}
 	default:

@@ -9,11 +9,13 @@ import (
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
+	"io"
 	"lolo.local/ai-worker/internal/features/channelreply"
 	"lolo.local/ai-worker/internal/meter"
 	"lolo.local/ai-worker/internal/responsetext"
 	"lolo.local/contracts/modelpolicy"
 	v1 "lolo.local/contracts/v1"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -58,6 +60,21 @@ type Recall struct {
 	Tool   responses.ToolUnionParam
 	Search func(context.Context, string, json.RawMessage) v1.ToolResult
 	Calls  int
+}
+
+func transientRoutingError(err error) bool {
+	var api *sdk.Error
+	if errors.As(err, &api) {
+		if api.Response != nil {
+			h := api.Response.Header
+			if h.Get("Retry-After") != "" || h.Get("Retry-After-Ms") != "" || h.Get("X-Should-Retry") == "false" {
+				return false
+			}
+		}
+		return api.StatusCode == 408 || api.StatusCode >= 500 && api.StatusCode < 600
+	}
+	var transport *url.Error
+	return errors.As(err, &transport) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)
 }
 
 func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Recall) (modelpolicy.Route, v1.Usage, error) {
@@ -153,12 +170,23 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 		params.Instructions = sdk.String(guidance + " You may search older public messages when deciding whose turn it is or whom to address. Use the archive only when the recent conversation leaves that decision unresolved.")
 	}
 	var usage v1.Usage
-	retried := false
+	retriedTransport, expandedOutput := false, false
 	next := func() (*responses.Response, error) {
 		for {
 			resp, err := meter.Response(router, client, "openai.routing", params)
 			usage.Rounds++
 			if err != nil {
+				// Retry only this decision, once across the whole route. A fresh
+				// metered call preserves prior lookups and the original deadline.
+				if !retriedTransport && router.Err() == nil && transientRoutingError(err) {
+					retriedTransport = true
+					select {
+					case <-time.After(300 * time.Millisecond):
+						continue
+					case <-router.Done():
+						return nil, router.Err()
+					}
+				}
 				return nil, err
 			}
 			usage.Input += resp.Usage.InputTokens
@@ -169,12 +197,12 @@ func Select(ctx context.Context, client sdk.Client, q v1.Request, lookup ...*Rec
 			if responsetext.Refused(resp) {
 				return nil, responsetext.ErrRefusal
 			}
-			if resp.Status != "incomplete" || resp.IncompleteDetails.Reason != "max_output_tokens" || retried || router.Err() != nil {
+			if resp.Status != "incomplete" || resp.IncompleteDetails.Reason != "max_output_tokens" || expandedOutput || router.Err() != nil {
 				return resp, nil
 			}
 			// Retry only the unfinished decision. Previously completed lookups
 			// remain in params; partial function arguments never reach the gateway.
-			retried = true
+			expandedOutput = true
 			params.MaxOutputTokens = sdk.Int(3 * maxOutput)
 		}
 	}
