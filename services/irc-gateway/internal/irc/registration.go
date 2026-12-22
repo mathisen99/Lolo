@@ -41,9 +41,31 @@ func (s *session) cap(e *girc.Event) error {
 			return s.w.write("CAP END")
 		}
 		return s.w.write("CAP REQ :" + strings.Join(wants, " "))
+	case "NEW":
+		// ZNC advertises upstream account capabilities after registration.
+		// Request them immediately, but trust account tags only after ACK.
+		if !s.ready {
+			return nil
+		}
+		var wants []string
+		for _, token := range caps {
+			name, _, _ := strings.Cut(token, "=")
+			if (name == "account-tag" || name == "account-notify") && !s.enabled[name] {
+				wants = append(wants, name)
+			}
+		}
+		if len(wants) > 0 {
+			return s.w.write("CAP REQ :" + strings.Join(wants, " "))
+		}
 	case "ACK":
 		for _, name := range caps {
 			s.enabled[name] = true
+			if name == "account-tag" {
+				s.g.log(s.id, "INFO", "irc.account_tag", "Negotiated IRC account tags")
+			}
+		}
+		if s.ready {
+			return nil
 		}
 		if s.enabled["message-tags"] && s.enabled["echo-message"] {
 			s.g.log(s.id, "INFO", "irc.reply_tags", "Negotiated message tags and message echoes for direct replies")
@@ -62,6 +84,9 @@ func (s *session) cap(e *girc.Event) error {
 			delete(s.enabled, name)
 		}
 	case "NAK":
+		if s.ready {
+			return nil
+		}
 		if s.g.Config.User != "" {
 			return errAuth
 		}

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	v1 "lolo.local/contracts/v1"
 )
 
 func TestBouncerConfigAndPeerIdentity(t *testing.T) {
@@ -84,5 +86,62 @@ func TestBouncerRegistrationAndDetach(t *testing.T) {
 	refused.send(t, ":irc.znc.in 464 Lolo :Password incorrect")
 	if err := refused.end(t); !errors.Is(err, errAuth) {
 		t.Fatal("bouncer authentication refusal did not stop registration")
+	}
+}
+
+func TestBouncerLateAccountCapabilities(t *testing.T) {
+	g := fixture(t)
+	g.Config.Bouncer = &Bouncer{Username: "bot/network", Password: "fixture"}
+	w := &testWorker{calls: make(chan modelCall, 4)}
+	g.Worker, g.toolRequests = w, make(chan lookup)
+	if _, err := g.DB.Exec("INSERT INTO users VALUES(?,?,'owner')", g.DB.Network, "boss!i@home"); err != nil {
+		t.Fatal(err)
+	}
+	l := connect(t, g)
+	want := func(line string) {
+		t.Helper()
+		if got := l.read(t); got != line {
+			t.Fatalf("got %q, want %q", got, line)
+		}
+	}
+	l.send(t, ":znc CAP * LS :message-tags server-time")
+	want("CAP REQ :server-time message-tags")
+	l.send(t, ":znc CAP * ACK :server-time message-tags")
+	want("CAP END")
+	l.send(t, ":znc 001 Lolo :welcome")
+	want("JOIN #test-room")
+	l.send(t, ":znc CAP Lolo NEW :account-notify")
+	want("CAP REQ :account-notify")
+	l.send(t, ":znc CAP Lolo NEW :account-tag")
+	want("CAP REQ :account-tag")
+	l.send(t, ":znc CAP Lolo NEW :away-notify")
+	l.send(t, ":znc CAP Lolo ACK :account-notify")
+	l.send(t, ":Lolo!b@local JOIN #test-room")
+	want("WHO #test-room")
+	want("MODE #test-room")
+
+	// ZNC can forward account metadata via message-tags before the ACK.
+	l.send(t, "@account=Boss :Boss!i@home PRIVMSG #test-room :Lolo before ack")
+	l.send(t, ":znc CAP Lolo ACK :account-tag")
+	l.send(t, "@account=Other :Boss!i@home PRIVMSG #test-room :Lolo wrong account")
+	l.send(t, "@account=Boss;msgid=verified :Boss!i@home PRIVMSG #test-room :Lolo hello")
+	call := w.nextCall(t)
+	if call.q.Ask.MessageID != "verified" || !call.q.OwnerBudget || !call.q.HostShell {
+		t.Fatal("expected only the verified owner's mention")
+	}
+	call.answer <- v1.Reply{Answer: "Hello."}
+	// The periodic network probe can run while channel writes are throttled.
+	for {
+		line := l.read(t)
+		if line == "PRIVMSG #test-room :Boss: Hello." {
+			break
+		}
+		if line != "PRIVMSG *status :ListNetworks" && line != "WHOIS Lolo Lolo" {
+			t.Fatalf("unexpected IRC line %q", line)
+		}
+	}
+	l.cancel()
+	if err := l.end(t); err != nil {
+		t.Fatal(err)
 	}
 }
