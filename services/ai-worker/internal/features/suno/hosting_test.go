@@ -22,9 +22,14 @@ func TestHostingHelperIsolation(t *testing.T) {
 	if err != nil || len(out) != 4096 {
 		t.Fatal("stdout cap", len(out), err)
 	}
-	out, err = runHostingCommand(t.Context(), dir, "/usr/bin/bash", "", "-c", "echo private-diagnostic >&2; exit 1")
-	if err == nil || out != "" || strings.Contains(err.Error(), "private-diagnostic") {
-		t.Fatal("helper diagnostics disclosed")
+	for token, want := range map[string]string{
+		"":            "Suno MP3 preparation failed",
+		"test-upload": "Botbin MP3 upload failed",
+	} {
+		out, err = runHostingCommand(t.Context(), dir, "/usr/bin/bash", token, "-c", "echo private-output; echo private-diagnostic >&2; exit 1")
+		if err == nil || out != "" || err.Error() != want {
+			t.Fatal("expected a safe, stage-specific error")
+		}
 	}
 	if _, err := DownloadMP3(t.Context(), "https://example.org/song", 1024); err == nil {
 		t.Fatal("unexpected download origin")

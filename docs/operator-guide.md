@@ -21,6 +21,8 @@ cargo build --locked --release --manifest-path services/ai-worker/suno-downloade
 install -m 755 bin/suno-build/release/suno-downloader bin/suno-downloader
 ```
 
+After updating the downloader source, repeat the Cargo build and install steps above. Rebuilding the Go worker alone leaves the old downloader in place.
+
 ### 2. Start the worker
 
 The worker needs `OPENAI_API_KEY` and `BOTBIN_TOKEN` to start, even for plain IRC chat. Create your own OpenAI API key and request a Botbin upload token with `paste:write` from your dashboard. A Botbin admin reviews the request. [OpenAI API keys](https://platform.openai.com/api-keys) · [Botbin dashboard](https://botbin.net/dashboard)
@@ -132,6 +134,8 @@ Revisions use the original viewer URL and expiry. Normal users request fresh app
 Ask “Lolo, make a pirate tavern theme in Scrimshaw” to get an instrumental track with a 24-hour Botbin player. For an existing track, ask “Lolo, can you play the score they just fixed?” Lolo can use a raw score link from the room and return a native player for that version. Each request can publish one player. The player synthesizes the score in the browser, with a live piano roll, instrument muting, and a copyable score. The `create_scrimshaw` permission defaults to normal on each network and uses the Botbin page publisher credentials. Requests use no Suno credits.
 
 Anyone with the `create_song` permission (normal by default) can ask for a sung or instrumental Suno track. Lolo uses the channel context for lyrics and style, requests a generation from the connected account, and shares links to available takes. If every take of an original song fails or Suno explicitly rejects its content, Lolo can try one new original brief with the same vocal or instrumental format. Both submissions can use credits. A still-processing or completed take keeps its link. A connection error with an uncertain submission stops the retry. Suno may make two takes and charges its normal generation credits. Lolo waits for finished takes and uploads them to Botbin as public MP3s. The worker looks for `suno-downloader` beside its own executable first. It also checks the service’s `PATH` and then `~/.local/bin` for both the downloader and the configured `botbin` CLI. [Packaged installation](linux-packages.md#optional-tools) · [Source build](#1-build-the-programs) If a take is still processing when the wait expires or an upload fails, Lolo shares its Suno link. Links also appear in the requester's recent request status. The owner can change the tool's minimum role on each network.
+
+For example, ask “Lolo, make a 20-second instrumental chiptune called Midnight on IRC.” With MP3 hosting configured, Lolo returns a Botbin link for each finished take. If FFmpeg rejects the artwork, the downloader retries with the same audio and tags, leaving out the cover. This retry uses no additional Suno credits.
 
 Lolo selects the newest eligible Suno flagship for text and audio-reference songs. MIDI uses v6-wild, which Suno requires for scores. For new songs, ask for a vocal gender, sounds to exclude, Weirdness and Style Influence (0–100), or Variety (0–4). Lolo can choose settings to fit the request. Ask for Max Mode by name to use its higher credit rate.
 

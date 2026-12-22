@@ -16,6 +16,8 @@ import (
 )
 
 // DownloadAndUpload publishes one finished take as an MP3 on Botbin.
+// The downloader reads JPEG, PNG or WebP covers as single images and
+// retries encoding without artwork if FFmpeg rejects the cover.
 func DownloadAndUpload(ctx context.Context, songURL string) (string, error) {
 	return withMP3(ctx, songURL, func(file string) (string, error) {
 		token := os.Getenv("BOTBIN_TOKEN")
@@ -123,7 +125,10 @@ func runHostingCommand(ctx context.Context, dir, bin, uploadToken string, args .
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", errors.New("song hosting failed")
+		if uploadToken != "" {
+			return "", errors.New("Botbin MP3 upload failed")
+		}
+		return "", errors.New("Suno MP3 preparation failed")
 	}
 	return strings.TrimSpace(stdout.buf.String()), nil
 }

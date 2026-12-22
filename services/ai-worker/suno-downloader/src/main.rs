@@ -276,7 +276,7 @@ fn run() -> Result<()> {
     };
 
     println!("Encoding MP3…");
-    encode_mp3(&input.0, cover.as_deref(), &out_path, args.bitrate, &tags, input.1)?;
+    encode_mp3(&input.0, cover.as_ref(), &out_path, args.bitrate, &tags, input.1)?;
 
     let bytes = fs::metadata(&out_path)
         .with_context(|| format!("could not read {}", out_path.display()))?
@@ -698,7 +698,12 @@ fn download(
     Ok(())
 }
 
-fn fetch_cover(client: &reqwest::blocking::Client, url: &str, dir: &Path) -> Result<PathBuf> {
+struct Cover {
+    path: PathBuf,
+    format: &'static str,
+}
+
+fn fetch_cover(client: &reqwest::blocking::Client, url: &str, dir: &Path) -> Result<Cover> {
     let response = client
         .get(checked_url(url)?)
         .timeout(Duration::from_secs(30))
@@ -709,12 +714,27 @@ fn fetch_cover(client: &reqwest::blocking::Client, url: &str, dir: &Path) -> Res
     }
     let mut bytes = Vec::new();
     response.take(MAX_COVER_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.is_empty() || bytes.len() as u64 > MAX_COVER_BYTES {
+    save_cover(dir, &bytes)
+}
+
+fn save_cover(dir: &Path, bytes: &[u8]) -> Result<Cover> {
+    if bytes.len() as u64 > MAX_COVER_BYTES {
         bail!("invalid cover art size");
     }
-    let path = dir.join("cover.jpg");
-    fs::write(&path, &bytes).context("could not save cover art")?;
-    Ok(path)
+    // FFmpeg can probe a single JPEG as an image2 sequence. Select only a
+    // single-image demuxer from the file signature, independent of the URL.
+    let (name, format) = if bytes.starts_with(b"\xff\xd8\xff") {
+        ("cover.jpg", "jpeg_pipe")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        ("cover.png", "png_pipe")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        ("cover.webp", "webp_pipe")
+    } else {
+        bail!("unsupported cover art");
+    };
+    let path = dir.join(name);
+    fs::write(&path, bytes).context("could not save cover art")?;
+    Ok(Cover { path, format })
 }
 
 fn ffmpeg_available() -> Result<()> {
@@ -734,7 +754,7 @@ fn ffmpeg_available() -> Result<()> {
 
 fn encode_mp3(
     source: &Path,
-    cover: Option<&Path>,
+    cover: Option<&Cover>,
     out: &Path,
     bitrate: Option<u32>,
     tags: &[(String, String)],
@@ -752,8 +772,10 @@ fn encode_mp3(
         .arg(source);
 
     if let Some(cover) = cover {
-        command.args(["-protocol_whitelist", "file", "-format_whitelist", "jpeg_pipe,png_pipe,webp_pipe"]);
-        command.arg("-i").arg(cover);
+        command
+            .args(["-protocol_whitelist", "file", "-format_whitelist", cover.format])
+            .args(["-f", cover.format, "-i"])
+            .arg(&cover.path);
     }
 
     command.args(["-map", "0:a:0"]);
@@ -761,9 +783,12 @@ fn encode_mp3(
     // the tags below end up in the MP3.
     command.args(["-map_metadata", "-1"]);
     if cover.is_some() {
+        // Trim only the cover stream. An output frame limit can stop audio too.
         command.args([
             "-map",
             "1:v:0",
+            "-filter:v",
+            "trim=end_frame=1",
             "-c:v",
             "mjpeg",
             "-disposition:v:0",
@@ -807,6 +832,10 @@ fn encode_mp3(
 
     let output = command.output().context("could not run ffmpeg")?;
     if !output.status.success() {
+        if cover.is_some() {
+            eprintln!("note: retrying MP3 encoding without cover art");
+            return encode_mp3(source, None, out, bitrate, tags, copy);
+        }
         let stderr = String::from_utf8_lossy(&output.stderr);
         bail!("ffmpeg failed:\n{}", stderr.trim());
     }
@@ -899,6 +928,58 @@ impl Drop for TempDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_inputs_are_limited_to_known_image_signatures() {
+        let dir = TempDir::new("pictures");
+        for (header, expected) in [
+            (&b"\xff\xd8\xff"[..], "jpeg_pipe"),
+            (&b"\x89PNG\r\n\x1a\n"[..], "png_pipe"),
+            (&b"RIFF\x10\0\0\0WEBP"[..], "webp_pipe"),
+        ] {
+            assert_eq!(save_cover(&dir.path, header).unwrap().format, expected);
+        }
+        for other in [&b""[..], b"RIFF", b"RIFF\x10\0\0\0WAVE", b"#EXTM3U\n"] {
+            assert!(save_cover(&dir.path, other).is_err());
+        }
+        let mut oversized = vec![0; MAX_COVER_BYTES as usize + 1];
+        oversized[..3].copy_from_slice(b"\xff\xd8\xff");
+        assert!(save_cover(&dir.path, &oversized).is_err());
+    }
+
+    #[test]
+    fn encodes_with_a_full_size_jpeg_and_recovers_from_a_broken_cover() {
+        let dir = TempDir::new("encoding");
+        let audio = dir.path.join("tone.wav");
+        let out = dir.path.join("track.mp3");
+        // A tiny solid-color JPEG can probe as jpeg_pipe even without -f.
+        // A detailed 360px cover reproduces the image2 detection on FFmpeg 9.
+        let fixture = Command::new("ffmpeg")
+            .args(["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=1"])
+            .args(["-f", "lavfi", "-i", "testsrc2=size=360x360", "-map", "0:a"])
+            .arg(&audio)
+            .args(["-map", "1:v", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-"])
+            .output()
+            .unwrap();
+        assert!(fixture.status.success(), "{}", String::from_utf8_lossy(&fixture.stderr));
+        let tags = [("title".to_owned(), "Test tone".to_owned())];
+        for (bytes, attached) in [(&fixture.stdout[..], true), (&b"\xff\xd8\xffbroken"[..], false)] {
+            let cover = save_cover(&dir.path, bytes).unwrap();
+            encode_mp3(&audio, Some(&cover), &out, None, &tags, false).unwrap();
+            let mp3 = fs::read(&out).unwrap();
+            assert!(mp3.windows(9).any(|s| s == b"Test tone"));
+            assert_eq!(mp3.windows(4).any(|s| s == b"APIC"), attached);
+            let audio = Command::new("ffmpeg")
+                .args(["-nostdin", "-loglevel", "error", "-i"])
+                .arg(&out)
+                .args(["-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"])
+                .output()
+                .unwrap();
+            assert!(audio.status.success());
+            // Both the tagged and fallback MP3 must play the entire second.
+            assert_eq!(audio.stdout.len(), 8000 * 2);
+        }
+    }
 
     #[test]
     fn limits_download_origins() {

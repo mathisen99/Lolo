@@ -76,6 +76,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Ensure FFmpeg is available for MP3 tests
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
       - name: Run downloader tests
         working-directory: services/ai-worker/suno-downloader
         run: cargo test --locked
