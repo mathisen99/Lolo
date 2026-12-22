@@ -41,6 +41,14 @@ func (s *Store) BillRequest(id, mask, channel string, at time.Time) error {
 }
 
 func (s *Store) BillMention(id, mask, channel string, at time.Time, room, msg string) error {
+	return s.BillChannelMention(id, mask, channel, at, room, msg, 0)
+}
+
+var ErrDailyRequestLimit = errors.New("daily public request limit reached")
+
+// Count non-owner channel requests under the same writer lock as admission.
+// Background jobs have separate budgets and an empty channel.
+func (s *Store) BillChannelMention(id, mask, channel string, at time.Time, room, msg string, daily int) error {
 	if id == "" || mask == "" {
 		return errors.New("missing usage identity")
 	}
@@ -53,6 +61,23 @@ func (s *Store) BillMention(id, mask, channel string, at time.Time, room, msg st
 		return err
 	}
 	defer tx.Rollback()
+	if daily > 0 && channel != "" {
+		var owner string
+		if err = tx.QueryRow("SELECT coalesce((SELECT mask FROM users WHERE network=? AND role='owner'),'')", s.Network).Scan(&owner); err != nil {
+			return err
+		}
+		if owner != mask {
+			start := at.UTC().Truncate(24 * time.Hour)
+			var count int
+			if err = tx.QueryRow(`SELECT count(*) FROM billing_requests WHERE network=? AND at>=? AND at<? AND channel<>'' AND person<>?`,
+				s.Network, start.UnixMilli(), start.Add(24*time.Hour).UnixMilli(), s.MemoryPerson("billing", owner)).Scan(&count); err != nil {
+				return err
+			}
+			if count >= daily {
+				return ErrDailyRequestLimit
+			}
+		}
+	}
 	if _, err = tx.Exec("INSERT INTO billing_requests VALUES(?,?,?,?,?,?,?)", id, s.Network, s.MemoryPerson("billing", mask), nick, channel, s.Run, at.UnixMilli()); err != nil {
 		return err
 	}

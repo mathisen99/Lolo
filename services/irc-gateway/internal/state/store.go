@@ -216,7 +216,7 @@ PRAGMA user_version=2;`); err != nil {
 			return err
 		}
 	}
-	if _, err = tx.Exec(exchangeSchema + pageRequestSchema + requestEventIndex + caseMappingSchema + reminderSchema + schedulesSchema + noteSchema + channelAdminsSchema + channelRulesSchema + revisionSchema + answerSourcesSchema + gameJobSchema + taskMessageSchema + feedSchema + newsSchema + tradingSchema); err != nil {
+	if _, err = tx.Exec(exchangeSchema + pageRequestSchema + requestEventIndex + caseMappingSchema + reminderSchema + schedulesSchema + noteSchema + channelAdminsSchema + channelRulesSchema + revisionSchema + answerSourcesSchema + gameJobSchema + taskMessageSchema + feedSchema + newsSchema + tradingSchema + mediaQuotaSchema); err != nil {
 		return err
 	}
 	// Older gateways recorded only successes. Do not invent a time for a failed poll.
@@ -312,6 +312,9 @@ func (s *Store) Prune(now time.Time) error {
 		return err
 	}
 	if _, err := s.Exec("DELETE FROM image_uses WHERE at<=?", now.Add(-12*time.Hour).UnixMilli()); err != nil {
+		return err
+	}
+	if _, err := s.Exec("DELETE FROM song_uses WHERE at<=?", now.Add(-12*time.Hour).UnixMilli()); err != nil {
 		return err
 	}
 	if _, err := s.Exec("DELETE FROM memory WHERE at<?", now.AddDate(0, 0, -90).UnixMilli()); err != nil {

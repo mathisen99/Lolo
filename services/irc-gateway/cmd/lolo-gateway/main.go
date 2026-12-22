@@ -103,7 +103,7 @@ func run(args []string) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	tokens := []string{cfg.Pass, strings.TrimSpace(string(pass))}
+	tokens := []string{cfg.Pass, cfg.CryptoKey, strings.TrimSpace(string(pass))}
 	if cfg.Bouncer != nil {
 		tokens = append(tokens, cfg.Bouncer.Password)
 	}

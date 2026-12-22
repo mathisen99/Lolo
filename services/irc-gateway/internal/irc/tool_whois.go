@@ -9,6 +9,7 @@ import (
 )
 
 type whoisPending struct {
+	owner          *ownerCheck
 	tradeArgs      map[string]string
 	mask, account  string
 	identifiedNick bool
@@ -80,6 +81,10 @@ func (s *session) whoisNumeric(e *girc.Event) {
 	}
 	switch e.Command {
 	case "311":
+		if p.owner != nil && (p.seen || len(e.Params) < 6) {
+			s.invalidateOwner(key)
+			return
+		}
 		if len(e.Params) >= 6 {
 			p.mask, _ = addressing.Mask(e.Params[1]+"!"+e.Params[2]+"@"+e.Params[3], s.mapping)
 			p.seen = true
@@ -90,6 +95,10 @@ func (s *session) whoisNumeric(e *girc.Event) {
 		// Rizon identifies an authenticated holder of this registered nickname with 307.
 		p.identifiedNick = s.g.DB.Network == "irc.rizon.net"
 	case "330":
+		if p.owner != nil && (p.account != "" || len(e.Params) < 3 || !s.ownerAccount(p.nick, e.Params[2])) {
+			s.invalidateOwner(key)
+			return
+		}
 		if len(e.Params) >= 3 {
 			p.account = s.fold(e.Params[2])
 			p.fields["account"] = s.g.Trace.ChatText(e.Params[2])
@@ -101,10 +110,20 @@ func (s *session) whoisNumeric(e *girc.Event) {
 	case "313":
 		p.fields["network_operator"] = true
 	case "401":
+		if p.owner != nil {
+			s.invalidateOwner(key)
+			return
+		}
 		s.whoisFailure(p, "offline")
 		p.abandoned = true
 		p.until = time.Now().Add(15 * time.Second)
 	case "318":
+		if p.owner != nil {
+			s.finishOwnerCheck(p)
+			delete(s.whois, key)
+			s.startQuestions()
+			return
+		}
 		delete(s.whois, key)
 		if p.tradeArgs != nil {
 			live, _ := s.resolve(p.nick)
@@ -134,6 +153,12 @@ func (s *session) expireWhois(now time.Time) {
 		if p.abandoned {
 			if now.After(p.until) {
 				delete(s.whois, key)
+			}
+			continue
+		}
+		if p.owner != nil {
+			if !now.Before(p.until) {
+				s.invalidateOwner(key)
 			}
 			continue
 		}

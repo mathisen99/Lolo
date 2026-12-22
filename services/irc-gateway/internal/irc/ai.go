@@ -10,6 +10,7 @@ import (
 )
 
 type question struct {
+	ownerVerified      bool
 	tradeAccount       string
 	tradeIdentityKnown bool
 
@@ -102,7 +103,11 @@ func (s *session) current(q *question) bool {
 		return false
 	}
 	role, err := s.g.DB.ChannelRole(q.mask, q.key)
-	if err != nil || role == "ignored" || q.usedOwnerTarget && role != "owner" || q.usedNetworkAdmin && role != "owner" && role != "admin" {
+	// A claim made after queueing cannot promote an earlier mention.
+	if role == "owner" && q.request.Participation && !q.ownerVerified {
+		return false
+	}
+	if err != nil || role == "ignored" || (q.ownerVerified || q.usedOwnerTarget) && role != "owner" || q.usedNetworkAdmin && role != "owner" && role != "admin" {
 		return false
 	}
 	for _, nick := range q.whoisTargets {
@@ -159,7 +164,7 @@ func (s *session) startQuestions() {
 			s.activity(q, "expired", "The question expired in the queue", state.Event{Level: "WARN", Outcome: "expired"})
 			continue
 		}
-		if len(a.active) >= maxActiveQuestions || time.Now().Before(q.collectUntil) {
+		if len(a.active) >= maxActiveQuestions || time.Now().Before(q.collectUntil) || s.waitingForOwner(q) {
 			kept = append(kept, q)
 			continue
 		}

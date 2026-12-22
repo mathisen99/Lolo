@@ -84,7 +84,7 @@ func TestOwnerHostAccess(t *testing.T) {
 		{"Boss", "boss!u@home", "main", true, true}, {"Mod", "mod!u@trusted", "main", false, false}, {"Boss", "boss!u@other", "main", false, false},
 		{"Boss", "boss!u@home", "child", true, false}, {"Boss", "boss!u@home", "", true, false},
 	} {
-		q := &question{ctx: context.Background(), key: "#a", mask: tc.mask, nick: tc.nick, room: &channelInfo{}, started: time.Now(), request: v1.Request{ID: "req", Tools: true},
+		q := &question{ctx: context.Background(), key: "#a", mask: tc.mask, nick: tc.nick, ownerVerified: tc.mask == "boss!u@home", room: &channelInfo{}, started: time.Now(), request: v1.Request{ID: "req", Tools: true},
 			models: &questionModels{agents: map[string]int{"main": 0, "child": 1}}}
 		s.info[q.key] = q.room
 		s.members[q.key] = map[string]string{s.fold(tc.nick): tc.mask}

@@ -30,6 +30,7 @@ func TestKeylessJoinMention(t *testing.T) {
 	defer cancel()
 	s.ai = newAI(ctx)
 	s.ready = true
+	s.enabled["account-tag"] = true
 	feed := func(line string) {
 		t.Helper()
 		if err := s.handle(girc.ParseEvent(line)); err != nil {
@@ -40,7 +41,7 @@ func TestKeylessJoinMention(t *testing.T) {
 	for len(w.outgoing) > 0 {
 		<-w.outgoing
 	}
-	send := func(body string) { feed(":Mathisen!ident@cloak PRIVMSG #test-room :" + body) }
+	send := func(body string) { feed("@account=Mathisen :Mathisen!ident@cloak PRIVMSG #test-room :" + body) }
 	for _, text := range []string{"Lolo join #private some-key", "Lolo join #example.net channel", "Lolo, verify how this works", "Lolo, who is on the ignore list?", "Lolo, Echo is a bot", "Lolo, is Echo a bot?", "Lolo, what did I tell you last week?", "Lolo, why did Kai join #garden after lunch?", "Lolo, I saw Kai join #garden earlier today."} {
 		send(text)
 		select {

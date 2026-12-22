@@ -79,6 +79,7 @@ func withLiveAgentEnv(t *testing.T, providerEnv []string, run func(*session, liv
 	}
 	s := newSession(g, &wire{outgoing: make(chan string, 20), aiOut: make(chan aiPacket, 10)}, "test")
 	s.ready = true
+	s.enabled["account-tag"] = true
 	s.ai = newAI(ctx)
 	defer func() { cancel(); s.closeAI(); s.historyWG.Wait() }()
 	feed := func(raw string) {
@@ -96,7 +97,7 @@ func withLiveAgentEnv(t *testing.T, providerEnv []string, run func(*session, liv
 	}
 	ask := func(nick, ch, body string) (string, []string) {
 		t.Helper()
-		feed(":" + nick + "!u@fixture PRIVMSG " + ch + " :" + body)
+		feed("@account=" + nick + " :" + nick + "!u@fixture PRIVMSG " + ch + " :" + body)
 		if len(s.ai.active) != 1 {
 			t.Fatal("mention did not start a turn")
 		}

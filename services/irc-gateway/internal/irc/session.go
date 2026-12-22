@@ -161,6 +161,7 @@ func (s *session) handle(e *girc.Event) error {
 	if err := s.roster(e); err != nil {
 		return err
 	}
+	s.observeOwnerIdentity(e)
 	switch e.Command {
 	case "PART", "KICK", "QUIT", "NICK", "CHGHOST":
 		s.checkAudience()
@@ -180,18 +181,24 @@ func (s *session) handle(e *girc.Event) error {
 	if !joined {
 		return nil
 	}
-	members[s.fold(e.Source.Name)] = mask
+	key := s.fold(e.Source.Name)
+	if previous := members[key]; previous != "" && previous != mask {
+		s.invalidateOwner(key)
+	}
+	members[key] = mask
 	s.display(ch, e.Source.Name)
 	if err := s.g.DB.Observe(mask); err != nil {
 		return err
-	}
-	if strings.HasPrefix(e.Last(), "!") {
-		return nil
 	}
 	role, err := s.g.DB.Role(mask)
 	if err != nil {
 		return err
 	}
-	s.chat(ch, e.Source.Name, mask, e, role != "ignored")
+	if role == "owner" && !s.ownerMessage(e, mask) {
+		return nil
+	}
+	if !strings.HasPrefix(e.Last(), "!") {
+		s.chat(ch, e.Source.Name, mask, e, role, time.Now())
+	}
 	return nil
 }

@@ -33,12 +33,18 @@ func publicIP(ip netip.Addr) bool {
 	return true
 }
 func Parse(raw string) (*url.URL, error) {
+	if len(raw) > 2048 || strings.Contains(raw, "\\") {
+		return nil, ErrURL
+	}
 	u, err := url.Parse(raw)
-	if err != nil || len(raw) > 2048 || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || (u.Port() != "" && u.Port() != "80" && u.Port() != "443") {
+	if err != nil || u.Opaque != "" || strings.HasSuffix(u.Host, ":") || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || (u.Port() != "" && u.Port() != "80" && u.Port() != "443") {
 		return nil, ErrURL
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if !strings.ContainsAny(host, ".:") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".localhost") {
+	if !strings.ContainsAny(host, ".:") || strings.Contains(host, "%") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".localhost") {
+		return nil, ErrURL
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && !publicIP(ip) {
 		return nil, ErrURL
 	}
 	return u, nil
@@ -88,6 +94,19 @@ func dial(ctx context.Context, network, address string) (net.Conn, error) {
 var client = &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DialContext: dial, MaxResponseHeaderBytes: 32 << 10, IdleConnTimeout: 20 * time.Second}, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	if len(via) > 3 {
 		return errors.New("redirect_limit")
+	}
+	// A redirect should not forward a signed source URL or feed validators.
+	req.Header.Del("Referer")
+	if len(via) > 0 {
+		prev := via[len(via)-1].URL
+		if prev.Scheme == "https" && req.URL.Scheme != "https" {
+			return ErrURL
+		}
+		origin := via[0].URL
+		if origin.Scheme != req.URL.Scheme || !strings.EqualFold(origin.Host, req.URL.Host) {
+			req.Header.Del("If-None-Match")
+			req.Header.Del("If-Modified-Since")
+		}
 	}
 	_, err := Parse(req.URL.String())
 	return err

@@ -1,4 +1,4 @@
-# Lolo 8.2
+# Lolo 8.3
 
 [![CI](https://github.com/mathisen99/Lolo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mathisen99/Lolo/actions/workflows/ci.yml)
 
@@ -6,7 +6,7 @@
 
 Lolo is an AI bot for IRC that you can run yourself. If someone posted a link yesterday and you can’t remember who, ask Lolo. It can find the link in your channel’s history, read the page and answer questions about it. You can keep asking follow-up questions. If Lolo skips a public mention during a flood or rapid reply loop, you can ask why. [Automatic reply protection](docs/operator-guide.md#automatic-reply-protection)
 
-**Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.2.0 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
+**Before you install.** I built Lolo to work with Botbin, my file-sharing site. Even for plain IRC chat, Lolo 8.3.0 needs your own OpenAI API key and a Botbin upload token approved by a Botbin admin. Lolo uses that token to share pastes, files and images.
 
 I also built a private publishing API on Botbin for interactive pages and revisions, playable Scrimshaw scores and browser games. If you want any of those, ask me for a publisher key for your Botbin account and tell me which features you want. Use it as `BOTBIN_PAGE_KEY` alongside the upload token from that same account. You can leave it blank for chat and ordinary uploads. [Botbin’s Lolo setup](https://botbin.net/how-to-use#lolo-publishing)
 
@@ -50,7 +50,7 @@ After a disconnect, Lolo reconnects, reclaims its nick and rejoins its channels.
 
 ## Run your own
 
-Prebuilt packages are available for **Arch Linux, Debian and Ubuntu**. [Download Lolo 8.2.0](https://github.com/mathisen99/Lolo/releases/tag/v8.2.0) · [Install and run it](docs/linux-packages.md) · [Other optional integrations](docs/operator-guide.md#keys-and-logins-for-optional-features)
+Prebuilt packages are available for **Arch Linux, Debian and Ubuntu**. [Download Lolo 8.3.0](https://github.com/mathisen99/Lolo/releases/tag/v8.3.0) · [Install and run it](docs/linux-packages.md) · [Other optional integrations](docs/operator-guide.md#keys-and-logins-for-optional-features)
 
 To build from source on Linux, use Go 1.27.4 or newer. On first startup, provide a channel you operate in `IRC_INITIAL_CHANNEL` or restrict the gateway to one room with `IRC_ONLY_CHANNEL`. The worker requires `OPENAI_API_KEY` and `BOTBIN_TOKEN`. [Source quick start](docs/operator-guide.md#quick-start)
 
@@ -89,6 +89,8 @@ The pinned OpenAI Go client also honors SDK-level organization and project setti
 | `IRC_BOUNCER_CERT_SHA256` | Optional verified SHA-256 leaf-certificate fingerprint for the ZNC listener, in hex with optional colons. Without a pin, normal TLS certificate verification applies. |
 | `IRC_INITIAL_CHANNEL` | First channel for a new network. Set this or `IRC_ONLY_CHANNEL` on first launch. Later starts restore the network’s saved membership. |
 | `IRC_ONLY_CHANNEL` | Restricts the gateway to one allowed channel. Takes precedence over `IRC_INITIAL_CHANNEL` and supplies the channel for first launch. |
+| `IRC_OWNER_ACCOUNT` | Expected owner’s IRC services account, defaulting to the claimed nick. The full stored identity must also match. See the [security review](docs/security.md). |
+| `LOLO_PUBLIC_REQUESTS_DAILY` | Non-owner channel requests per network per UTC day. Defaults to 300. Set to 0 for no daily ceiling. |
 | `IRC_PRIVATE_OWNER_CLAIM` | Defaults to false. True permits one-time private `VERIFY <code>` on an authenticated connection under the configured bot nick. |
 | `LOLO_PUBLIC_TRADING_NETWORK` | Optional gateway setting. Set to `Libera` or `Rizon` to publish public game standings and trades for that network. Gateways using the same Botbin publisher account share a permanent scoreboard link. Its worker uses the existing page publisher credentials. |
 | `LIVECOINWATCH_API_KEY` | Gateway key for crypto lookups and regular paper positions. One-minute and five-minute quick rounds use Kraken’s public USD trade history. Use one free key per independent gateway budget. Nordic stocks use delayed Nasdaq reports. Ten U.S. companies use delayed EUR trades from Tradegate BSX. Both stock feeds are keyless. [Live Coin Watch API](https://www.livecoinwatch.com/tools/api) |

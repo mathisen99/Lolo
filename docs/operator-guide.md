@@ -14,7 +14,7 @@ mkdir -p bin
 
 This builds the IRC gateway, AI worker, local dashboard and optional Suno login helper.
 
-For MP3 hosting and game soundtracks, install FFmpeg on the worker’s `PATH` and build the optional downloader with a current Rust toolchain, Cargo and a C compiler.
+For MP3 hosting and game soundtracks, install FFmpeg in `/usr/bin` or `/bin` and build the optional downloader with a current Rust toolchain, Cargo and a C compiler.
 
 ```sh
 cargo build --locked --release --manifest-path services/ai-worker/suno-downloader/Cargo.toml --target-dir bin/suno-build
@@ -228,7 +228,9 @@ The same tool can run offline diagnostics, send one ICMP ping, or run a named Ba
 
 ## Automatic reply protection
 
-People can keep asking follow-up questions for as long as the conversation lasts. Flood protection pauses an identity on its 13th mention in a rolling minute, across channels, until it has been quiet for 30 minutes. A channel receiving more than 24 mentions in two minutes pauses for two minutes.
+A network accepts up to **300 non-owner channel requests per UTC day** by default. Change `LOLO_PUBLIC_REQUESTS_DAILY` in the gateway environment or set it to `0` to disable this ceiling. It covers new requests, including those that produce no reply. Background jobs have separate controls. A host can have four non-owner questions running or queued across the network. People sharing a host or cloak share this allowance. The verified owner is exempt from these two limits.
+
+Flood protection pauses an identity on its 13th mention in a rolling minute, across channels, until it has been quiet for 30 minutes. A channel receiving more than 24 mentions in two minutes pauses for two minutes.
 
 For automated reply loops, the gateway checks how quickly the speaker returns after a delivered answer. Six consecutive follow-ups from the same identity in the same room, each arriving within two seconds of Lolo’s reply and all within ten minutes, trigger a 30-minute pause. A slower response, an intervening speaker, or a break in the alternating turns breaks the chain. Progress and multi-line answers count as at most one delivered reply. The verified owner is exempt from this loop check.
 
@@ -258,6 +260,8 @@ A standard question shares six minutes, 16,384 text output tokens, 24 tool calls
 
 ## Images, documents and Python
 
+The sandbox masks Pillow’s native `ImageMath` extension while the pinned wheel is affected by [GHSA-rr9w-vmjp-9cg9](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9). Ordinary image operations remain available.
+
 | Ask in a joined channel | What happens |
 | --- | --- |
 | `Lolo, draw a red fox carrying a lantern.` | Creates one PNG using GPT Image 2.6 Flare and returns a direct, 24-hour Botbin link. |
@@ -267,7 +271,7 @@ A standard question shares six minutes, 16,384 text output tokens, 24 tool calls
 | `Lolo, what does the diagram on page two of Mira’s PDF show?` | Opens the relevant shared file and gives the question and contents to the vision-capable model. A file link by itself can be used in a later mention. |
 | `Lolo, what is 17% of 483?` | Lolo chooses a suitable calculation method. When it verifies a result with Python, it uses the recorded result. Numerical examples support a proof but cannot establish it on their own. |
 
-Image creation and edits share three submissions per rolling 12 hours for each normal user's verified network identity across channels. Admins and the owner have no image quota. Reading an image or document is separate. SQLite reserves a slot before work starts, releases it for a rejected input before provider submission, and keeps the reservation when a submitted job has an uncertain outcome. Flare is the default. Lolo chooses Sunburst for demanding compositions, exact text or precise edits. You can name either model explicitly. `OPENAI_IMAGE_MODEL` sets the operator’s default for ordinary requests. The dashboard records the selected model, format, size and quality at authorization.
+Normal users share separate limits of three image submissions and three song requests per visible IRC host per network over a rolling 12 hours. Switching rooms or nicknames does not reset them. A revision within a song request shares its reservation. Network admins and the verified owner are exempt from these media limits. Reading an image or document is separate. SQLite reserves a slot before work starts, releases it for a rejected input before provider submission, and keeps the reservation when a submitted job has an uncertain outcome. Flare is the default. Lolo chooses Sunburst for demanding compositions, exact text or precise edits. You can name either model explicitly. `OPENAI_IMAGE_MODEL` sets the operator’s default for ordinary requests. The dashboard records the selected model, format, size and quality at authorization.
 
 Available outputs are PNG, JPEG, WebP, animated GIF and static SVG. SVG is for new vector images. GIFs can also be made from a still reference. Ask for portrait, landscape or particular supported dimensions, quality, a transparent PNG/WebP or vector, or GIF frame count and timing. Lolo validates incompatible options before reserving an image slot. Each delivered file has its actual MIME type and extension. [OpenAI image generation](https://developers.openai.com/api/docs/guides/image-generation)
 
@@ -335,6 +339,12 @@ FROM news_embed_usage GROUP BY day, kind, status ORDER BY day DESC;
 ```
 
 ## Claim the owner and manage users
+
+Sign in to your **own IRC services account** before addressing Lolo as owner. Each owner request requires both the stored `nick!ident@host` for the network and a matching services identity. The account defaults to the claimed nick. If your nick is `Operator_` and your account is `Operator`, set `IRC_OWNER_ACCOUNT=Operator` in that gateway’s private environment. This setting does not grant ownership. The bot’s SASL login is separate.
+
+Lolo uses the server’s account tag. If a bouncer omits it or the network lacks the capability, Lolo checks the nick, ident, host and account in a fresh server WHOIS response. On Rizon it also accepts the network’s identified-nick reply for the expected nick. A mismatch or missing proof leaves the request unanswered. Keep bouncer playback off. A reported logout or identity change cancels pending owner work. If the bot is silent, check your account and cloak before changing the claim.
+
+Owner Bash and screenshot publication remain available. Host commands run with the gateway user’s privileges. Command results and published links can reach everyone in the channel. Keep sensitive windows and secrets out of requests. See the [security review](security.md) for limits and operating precautions.
 
 Package installs put `lolo-gateway` on your PATH. In this section, replace `./bin/lolo-gateway` with `lolo-gateway` when using a package. The existing owner claim persists across upgrades. For first setup, stop the gateway and run `./bin/lolo-gateway owner claim 'YourNick!ident@your.cloak'` locally against the configured network and state directory.
 

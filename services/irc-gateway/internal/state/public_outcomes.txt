@@ -34,6 +34,7 @@ connected
 control_unavailable
 crypto_unconfigured
 cursor_document_unavailable
+daily_request_limit
 delegation_unavailable
 document_retention_limit
 duplicate_or_limit
@@ -73,9 +74,11 @@ gateway_unavailable
 generated
 generating
 host_image_path_unconfirmed
+host_queue_limit
 host_unavailable
 identity_not_found
 identity_unavailable
+image_limit_3_per_12h
 image_model_or_format_unavailable
 image_output_format_mismatch
 image_provider_rate_limit
@@ -239,11 +242,13 @@ search_rate_limit
 search_unavailable
 section_not_found_or_ambiguous
 selected
+sensitive_reply
 sent
 settings_unavailable
 skipped
 social_account_unavailable
 social_rate_limited
+song_limit_3_per_12h
 song_source_not_shared
 source_not_in_snapshot
 source_too_large

@@ -27,7 +27,7 @@ func TestWaitingCapacityOnlyCountsRequestsThatCannotStart(t *testing.T) {
 	feed(":Lolo!b@local JOIN #one")
 	feed(":Lolo!b@local JOIN #two")
 	for i := 0; i < 14; i++ {
-		feed(fmt.Sprintf(":reader%d!u@host PRIVMSG #one :Lolo hello", i))
+		feed(fmt.Sprintf(":reader%d!u@host%d PRIVMSG #one :Lolo hello", i, i))
 	}
 	if len(s.ai.active) != 2 || len(s.ai.queue) != 12 {
 		t.Fatalf("active=%d waiting=%d", len(s.ai.active), len(s.ai.queue))

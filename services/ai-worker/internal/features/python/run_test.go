@@ -18,6 +18,14 @@ from sympy import factorial
 from scipy.special import expit
 import pandas, PIL
 assert not os.path.isdir('/home') or not os.listdir('/home')
+from PIL import Image
+assert Image.new('RGB', (2, 2)).resize((3, 3)).size == (3, 3)
+try:
+    from PIL import _imagingmath
+except ImportError:
+    pass
+else:
+    raise AssertionError('native ImageMath visible in sandbox')
 assert not os.path.exists('/run/lolo-fetch.sock')
 assert not os.path.exists('/run/user')
 assert not os.environ.get('OPENAI_API_KEY')

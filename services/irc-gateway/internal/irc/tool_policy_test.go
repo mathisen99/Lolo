@@ -70,6 +70,7 @@ func TestPagePublisherUsesVerifiedMaskForTier(t *testing.T) {
 			t.Fatal(err)
 		}
 		q := &question{mask: tc.mask, key: "#test-room", started: time.Now(), ctx: context.Background(), request: v1.Request{ID: "req", Tools: true}}
+		s.advertiseTools(q)
 		c := v1.ToolCall{RequestID: "req", CallID: "site", Name: "publish_page", Phase: "authorize", Round: 1}
 		c.Operation = "extended"
 		if res := s.externalCall(q, c); res.Status != "not_permitted" {

@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger bool) {
+func (s *session) chat(channel, nick, mask string, e *girc.Event, role string, arrived time.Time) {
 	if s.ai == nil {
 		return
 	}
@@ -24,6 +24,7 @@ func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger boo
 	if room == nil {
 		return
 	}
+	canTrigger := role != "ignored"
 	raw := e.Last()
 	text, explicit := s.g.Trace.MentionText(raw, s.mapping)
 	if text == "" {
@@ -75,7 +76,7 @@ func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger boo
 		line.ReplyTo = parent.MessageID
 		line.AddressedTo = parent.Speaker
 	}
-	if q := s.collectingMention(room, mask, now); canTrigger && q != nil {
+	if q := s.collectingMention(room, mask, arrived); canTrigger && q != nil {
 		switch {
 		case mention:
 			q.collectUntil = time.Time{}
@@ -90,6 +91,7 @@ func (s *session) chat(channel, nick, mask string, e *girc.Event, canTrigger boo
 	room.history.Add(now, line)
 	if mention {
 		q := &question{key: key, mask: mask, explicitMasks: explicit, nick: nick, room: room, started: now, request: v1.Request{Participation: s.g.toolRequests != nil, ID: rand.Text(), Bot: s.nick, Channel: channel, Ask: line}}
+		q.ownerVerified = role == "owner"
 		if s.enabled["account-tag"] {
 			account := e.Tags["account"]
 			q.tradeAccount = s.fold(account)
@@ -115,8 +117,30 @@ func (s *session) billNewQuestion(q *question) error {
 	if q.page != nil {
 		return nil
 	}
-	return s.g.DB.BillMention(q.request.ID, q.mask, q.request.Channel, q.started, q.key, q.request.Ask.MessageID)
+	return s.g.DB.BillChannelMention(q.request.ID, q.mask, q.request.Channel, q.started, q.key, q.request.Ask.MessageID, s.g.Config.PublicRequestsDaily)
 }
+
+// Keep capacity for other speakers. The host is only a shared rate limit,
+// never a source of permissions or a key for another speaker's data.
+func (s *session) hostQueueFull(q *question) bool {
+	if q.ownerVerified || q.page != nil {
+		return false
+	}
+	host := addressing.Host(q.mask)
+	count := 0
+	for _, pending := range s.ai.active {
+		if addressing.Host(pending.mask) == host {
+			count++
+		}
+	}
+	for _, pending := range s.ai.queue {
+		if addressing.Host(pending.mask) == host {
+			count++
+		}
+	}
+	return count >= 4
+}
+
 func (s *session) enqueueQuestion(q *question) bool {
 	if len(s.ai.queue) > 0 {
 		// Give earlier arrivals the first available slots before recording
@@ -133,7 +157,17 @@ func (s *session) enqueueQuestion(q *question) bool {
 		s.activity(q, "busy", "Skipped because all 12 queue slots are occupied", state.Event{Level: "WARN", Outcome: "busy"})
 		return false
 	}
+	if s.hostQueueFull(q) {
+		s.indexDeclinedMention(q)
+		s.activity(q, "busy", "Too many outstanding requests from one host", state.Event{Outcome: "host_queue_limit"})
+		return false
+	}
 	if err := s.billNewQuestion(q); err != nil {
+		if err == state.ErrDailyRequestLimit {
+			s.indexDeclinedMention(q)
+			s.activity(q, "skipped", "Daily public request limit reached", state.Event{Outcome: "daily_request_limit"})
+			return false
+		}
 		s.activity(q, "failure", "Could not start spending ledger for this request", state.Event{Level: "ERROR", Outcome: "ledger_unavailable"})
 		s.statusNotice(q, "ledger_unavailable")
 		return false

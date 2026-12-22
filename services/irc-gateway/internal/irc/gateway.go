@@ -31,9 +31,11 @@ type Config struct {
 	CryptoKey                                              string
 	StockSplits                                            []trading.Split
 	NewsDaily                                              int64
+	PublicRequestsDaily                                    int
 	FeedInput, FeedOutput                                  int64
 	Bouncer                                                *Bouncer
 	Address, Nick, User, Pass, OnlyChannel, InitialChannel string
+	OwnerAccount                                           string
 	PrivateOwnerClaim, GameJobs                            bool
 	RegistrationTimeout, PingInterval, PongTimeout         time.Duration
 	MentionWait                                            time.Duration
@@ -52,6 +54,14 @@ func ConfigFromEnv() (Config, error) {
 	}
 	c.StockSplits = splits
 	c.NewsDaily = 16000
+	c.PublicRequestsDaily = 300
+	if raw, ok := os.LookupEnv("LOLO_PUBLIC_REQUESTS_DAILY"); ok {
+		n, err := strconv.ParseUint(raw, 10, 31)
+		if err != nil {
+			return c, errors.New("LOLO_PUBLIC_REQUESTS_DAILY must be a nonnegative request count")
+		}
+		c.PublicRequestsDaily = int(n)
+	}
 	c.FeedInput, c.FeedOutput = 20000, 2000
 	for key, target := range map[string]*int64{"LOLO_NEWS_EMBED_TOKENS": &c.NewsDaily, "LOLO_FEED_DAILY_INPUT": &c.FeedInput, "LOLO_FEED_DAILY_OUTPUT": &c.FeedOutput} {
 		if raw, ok := os.LookupEnv(key); ok {
@@ -63,6 +73,10 @@ func ConfigFromEnv() (Config, error) {
 		}
 	}
 	c.GameJobs = os.Getenv("LOLO_GAME_JOBS") == "1"
+	c.OwnerAccount = os.Getenv("IRC_OWNER_ACCOUNT")
+	if c.OwnerAccount != "" && (!girc.IsValidNick(c.OwnerAccount) || len(c.OwnerAccount) > 64 || strings.ContainsAny(c.OwnerAccount, "*?")) {
+		return c, errors.New("IRC_OWNER_ACCOUNT must be an exact IRC account name")
+	}
 	var err error
 	c.Bouncer, err = bouncerFromEnv()
 	if err != nil {

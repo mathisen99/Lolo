@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,6 +67,20 @@ func run(ctx context.Context, venv, code string, network bool, urls []string, in
 		"--ro-bind", interp, "/usr/bin/python", "--symlink", "python", "/usr/bin/python3",
 		"--ro-bind", venv, "/venv", "--dev-bind", "/dev/null", "/dev/null", "--dev-bind", "/dev/urandom", "/dev/urandom",
 		"--size", "33554432", "--tmpfs", "/tmp", "--setenv", "HOME", "/tmp", "--setenv", "OPENBLAS_NUM_THREADS", "1", "--setenv", "OMP_NUM_THREADS", "1", "--setenv", "PATH", "/venv/bin", "--chdir", "/tmp"}
+	// Keep Pillow's native ImageMath extension out of the sandbox while the
+	// pinned wheels are affected by GHSA-rr9w-vmjp-9cg9. Mask the file in
+	// this mount namespace only, including any system copy under /usr/lib.
+	for _, root := range []struct{ host, guest string }{{filepath.Join(venv, "lib"), "/venv/lib"}, {"/usr/lib", "/usr/lib"}} {
+		for _, pattern := range []string{"python*/site-packages/PIL/_imagingmath*.so", "python*/dist-packages/PIL/_imagingmath*.so"} {
+			paths, err := fs.Glob(os.DirFS(root.host), pattern)
+			if err != nil {
+				return Output{}, errors.New("python_unavailable")
+			}
+			for _, name := range paths {
+				args = append(args, "--ro-bind", "/dev/null", filepath.Join(root.guest, name))
+			}
+		}
+	}
 	resultPath := filepath.Join(dir, "result")
 	if file {
 		if e := os.WriteFile(resultPath, nil, 0600); e != nil {

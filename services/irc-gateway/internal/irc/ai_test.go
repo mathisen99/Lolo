@@ -214,11 +214,18 @@ func TestChannelRelay(t *testing.T) {
 	// A single speaker can ask seven successive questions within a minute.
 	// Each answer gets its own three IRC lines, including queued follow-ups.
 	expected := map[string]bool{}
-	for i := 1; i <= 7; i++ {
+	ask := func(i int) {
 		expected[fmt.Sprintf("Lolo question %d", i)] = true
 		feed(fmt.Sprintf(":Rui!i@h PRIVMSG #test-room :Lolo question %d", i))
 	}
+	// Keep at most four requests outstanding on the same host.
+	for i := 1; i <= 4; i++ {
+		ask(i)
+	}
 	for i := 1; i <= 7; i++ {
+		if i >= 2 && i <= 4 {
+			ask(i + 3)
+		}
 		s.tickAI(time.Now())
 		call := w.nextCall(t)
 		if !expected[call.q.Ask.Text] {

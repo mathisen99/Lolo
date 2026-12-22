@@ -319,6 +319,12 @@ func (s *session) tickAI(now time.Time) {
 			delete(s.ai.active, q.request.ID)
 			continue
 		}
+		if q.sent == 0 && s.g.Trace.SensitiveReply(q.lines) {
+			s.activity(q, "failure", "Withheld sensitive reply", state.Event{Level: "WARN", Outcome: "sensitive_reply"})
+			s.statusNotice(q, "sensitive_reply")
+			s.finish(q)
+			continue
+		}
 		packet := aiPacket{id: q.request.ID, line: "PRIVMSG " + q.request.Channel + " :" + q.lines[0], ctx: deliveryCtx}
 		select {
 		case s.w.aiOut <- packet:

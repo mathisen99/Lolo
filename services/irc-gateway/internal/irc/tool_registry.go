@@ -32,7 +32,8 @@ func (s *session) grants(q *question) toolspec.Grants {
 			delete(grants, toolspec.TradingGame.Name)
 		}
 	}
-	if !grants.Has(toolspec.HostBash.Name, "") {
+	if !q.ownerVerified || role != "owner" || q.page != nil || !grants.Has(toolspec.HostBash.Name, "") {
+		delete(grants, toolspec.HostBash.Name)
 		delete(grants, toolspec.HostImage.Name)
 	}
 	if !grants.Has(toolspec.ReadFeed.Name, "") {
@@ -110,14 +111,17 @@ func (s *session) externalCall(q *question, c v1.ToolCall) v1.ToolResult {
 		}
 		return s.finishExternalCall(q, ex, c)
 	}
+	// Authorization can narrow during a request, never widen beyond the
+	// original grant. A finish receipt only settles an existing call above.
+	if c.Phase != "authorize" || ex.done || q.request.ToolAccess == nil ||
+		!q.request.ToolAccess.Has(c.Name, c.Operation) || !s.grants(q).Has(c.Name, c.Operation) {
+		return deny
+	}
 	if q.models != nil && q.models.plan.ReviewPrevious {
 		spec, _ := toolspec.Find(c.Name)
-		if !q.request.ToolAccess.Has(c.Name, c.Operation) || !spec.AllowsInspection(c.InspectionAction) {
+		if !spec.AllowsInspection(c.InspectionAction) {
 			return deny
 		}
-	}
-	if c.Phase != "authorize" || ex.done || !s.grants(q).Has(c.Name, c.Operation) {
-		return deny
 	}
 	if c.Name == toolspec.RevisePage.Name && (q.revisionCommitted || (q.pasteURL != "" && q.pasteURL != c.Detail) || !s.g.DB.OwnsPage(q.ctx, q.key, c.Detail) || q.page != nil && q.page.Target != c.Detail) {
 		return deny
@@ -131,7 +135,7 @@ func (s *session) externalCall(q *question, c v1.ToolCall) v1.ToolResult {
 		}
 		q.uses = append(q.uses, toolUse{name: toolspec.HostBash.Name})
 	}
-	if c.Name == toolspec.Files.Name && c.Operation == "generate" && !s.grants(q).Has(toolspec.Python.Name, "offline") {
+	if c.Name == toolspec.Files.Name && c.Operation == "generate" && (!q.request.ToolAccess.Has(toolspec.Python.Name, "offline") || !s.grants(q).Has(toolspec.Python.Name, "offline")) {
 		return deny
 	}
 	if c.Name == toolspec.Botbin.Name && c.Operation == "overflow" && (strings.TrimSpace(c.OverflowSample) == "" || len(c.OverflowSample) > 2048 || len(ircformat.Lines(q.request.ReplyNick(), c.OverflowSample, s.limit(q))) > 0) {
@@ -148,11 +152,17 @@ func (s *session) externalCall(q *question, c v1.ToolCall) v1.ToolResult {
 	if !exists && len(q.executions) >= s.toolLimit(q) {
 		return v1.ToolResult{Status: "tool_limit"}
 	}
-	if c.Name == toolspec.Image.Name {
+	if c.Name == toolspec.Image.Name || c.Name == toolspec.Song.Name {
 		if exists {
 			return deny
 		}
-		status, err := s.g.DB.ReserveImage(q.mask, q.request.ID, c.CallID, time.Now())
+		var status string
+		var err error
+		if c.Name == toolspec.Image.Name {
+			status, err = s.g.DB.ReserveImage(q.mask, q.request.ID, c.CallID, time.Now())
+		} else {
+			status, err = s.g.DB.ReserveSong(q.mask, q.request.ID, time.Now())
+		}
 		if err != nil {
 			return v1.ToolResult{Status: "quota_unavailable"}
 		}

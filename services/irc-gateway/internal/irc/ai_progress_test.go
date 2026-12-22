@@ -365,6 +365,7 @@ func TestProgressExpiresWithObservedCall(t *testing.T) {
 
 func TestProgressTracksAnswerAndPageRedirect(t *testing.T) {
 	g := fixture(t)
+	g.toolRequests = make(chan lookup)
 	w := &progressWorker{&testWorker{calls: make(chan modelCall, 1)}, make(chan v1.ProgressRequest, 2), make(chan string, 2)}
 	g.Worker = w
 	s := newSession(g, &wire{aiOut: make(chan aiPacket, 2)}, "test")

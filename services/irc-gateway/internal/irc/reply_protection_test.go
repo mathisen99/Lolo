@@ -162,6 +162,7 @@ func TestPreviouslyPausedOwnerReceivesChannelReply(t *testing.T) {
 	g.Worker = worker
 	s := newSession(g, &wire{outgoing: make(chan string, 8), aiOut: make(chan aiPacket, 1)}, "fixture")
 	s.ai, s.ready = newAI(ctx), true
+	s.enabled["account-tag"] = true
 	const mask = "tester!id@home"
 	const room = "#fixture"
 	if _, err := g.DB.Exec("INSERT INTO users VALUES(?,?,'owner')", g.DB.Network, mask); err != nil {
@@ -174,7 +175,7 @@ func TestPreviouslyPausedOwnerReceivesChannelReply(t *testing.T) {
 		":Lolo!u@host JOIN #fixture",
 		":Tester!id@home JOIN #fixture",
 		":Tester!id@home PRIVMSG Lolo :Lolo, private question",
-		":Tester!id@home PRIVMSG #fixture :Lolo, can we continue?",
+		"@account=Tester :Tester!id@home PRIVMSG #fixture :Lolo, can we continue?",
 	} {
 		if err := s.handle(girc.ParseEvent(raw)); err != nil {
 			t.Fatal(err)

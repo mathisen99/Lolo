@@ -38,6 +38,8 @@ const API_BASE: &str = "https://studio-api.prod.suno.com/api/clip/";
 const RIGHTS_URL: &str = "https://studio-api.prod.suno.com/api/mango/rights";
 const ENCRYPTED_AUDIO_BASE: &str = "https://d2lwuy8qc234o3.cloudfront.net/1/clip/";
 const CDN_BASE: &str = "https://cdn1.suno.ai/";
+const MAX_MEDIA_BYTES: u64 = 64 << 20;
+const MAX_COVER_BYTES: u64 = 8 << 20;
 const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const AES_BLOCK: usize = 16;
 
@@ -139,11 +141,44 @@ fn main() {
     }
 }
 
+// Apply the same origin policy to provider metadata, share links and redirects.
+fn allowed_destination(url: &reqwest::Url) -> bool {
+    let Some(host) = url.domain() else {
+        return false;
+    };
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && (host == "suno.com"
+            || host.ends_with(".suno.com")
+            || host == "suno.ai"
+            || host.ends_with(".suno.ai")
+            || host == "d2lwuy8qc234o3.cloudfront.net")
+}
+
+fn checked_url(raw: &str) -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(raw)?;
+    if !allowed_destination(&url) {
+        bail!("untrusted Suno destination");
+    }
+    Ok(url)
+}
+
 fn run() -> Result<()> {
     let args = parse_args()?;
 
     let client = reqwest::blocking::Client::builder()
         .user_agent(USER_AGENT)
+        .https_only(true)
+        .referer(false)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() > 3 || !allowed_destination(attempt.url()) {
+                attempt.error("refused media redirect")
+            } else {
+                attempt.follow()
+            }
+        }))
         .connect_timeout(Duration::from_secs(20))
         .build()
         .context("could not create HTTP client")?;
@@ -348,7 +383,7 @@ fn resolve_song_id(client: &reqwest::blocking::Client, input: &str) -> Result<St
     };
 
     let response = client
-        .get(&url)
+        .get(checked_url(&url)?)
         .timeout(Duration::from_secs(30))
         .send()
         .with_context(|| format!("could not open {url}"))?;
@@ -377,8 +412,7 @@ fn fetch_clip(client: &reqwest::blocking::Client, id: &str) -> Result<Clip> {
         bail!("Suno API returned HTTP {} for song {id}", response.status());
     }
 
-    let clip: Clip = response
-        .json()
+    let clip: Clip = serde_json::from_reader(response.take(2 << 20))
         .with_context(|| format!("unexpected response from {url}"))?;
     if clip.id.is_empty() && clip.title.is_none() {
         bail!("Suno returned no song data for {id}");
@@ -453,7 +487,7 @@ fn unwrap_secret(cipher: &Aes256Gcm, wrapped: &str, id: &str, label: &str) -> Re
 }
 
 fn usable_audio_url(url: &str) -> bool {
-    url.starts_with("http") && !url.contains("/api/forbidden")
+    checked_url(url).is_ok() && !url.contains("/api/forbidden")
 }
 
 fn is_plain_media(media: &MediaUrl) -> bool {
@@ -580,7 +614,7 @@ where
 /// Check that a URL is downloadable and report its size when known.
 fn probe(client: &reqwest::blocking::Client, url: &str) -> Result<Option<u64>> {
     let head = client
-        .head(url)
+        .head(checked_url(url)?)
         .timeout(Duration::from_secs(20))
         .send()
         .with_context(|| format!("could not reach {url}"))?;
@@ -590,7 +624,7 @@ fn probe(client: &reqwest::blocking::Client, url: &str) -> Result<Option<u64>> {
 
     // Some CDNs refuse HEAD; a one-byte ranged GET is a cheap fallback.
     let ranged = client
-        .get(url)
+        .get(checked_url(url)?)
         .header(reqwest::header::RANGE, "bytes=0-0")
         .timeout(Duration::from_secs(20))
         .send()
@@ -609,7 +643,7 @@ fn download(
     size_hint: Option<u64>,
 ) -> Result<()> {
     let mut response = client
-        .get(url)
+        .get(checked_url(url)?)
         .timeout(Duration::from_secs(600))
         .send()
         .with_context(|| format!("could not download {url}"))?;
@@ -618,6 +652,9 @@ fn download(
     }
 
     let total = response.content_length().or(size_hint);
+    if total.is_some_and(|size| size > MAX_MEDIA_BYTES) {
+        bail!("media size limit exceeded");
+    }
     let interactive = io::stderr().is_terminal();
     let mut file =
         File::create(dest).with_context(|| format!("could not create {}", dest.display()))?;
@@ -628,13 +665,16 @@ fn download(
     if interactive {
         eprint!("  Downloading 0%");
     } else {
-        eprintln!("Downloading {url}");
+        eprintln!("Downloading media");
     }
 
     loop {
         let read = response.read(&mut buffer).context("download interrupted")?;
         if read == 0 {
             break;
+        }
+        if written + read as u64 > MAX_MEDIA_BYTES {
+            bail!("media size limit exceeded");
         }
         file.write_all(&buffer[..read])
             .context("could not write download")?;
@@ -660,16 +700,17 @@ fn download(
 
 fn fetch_cover(client: &reqwest::blocking::Client, url: &str, dir: &Path) -> Result<PathBuf> {
     let response = client
-        .get(url)
+        .get(checked_url(url)?)
         .timeout(Duration::from_secs(30))
         .send()
         .with_context(|| format!("cover request failed for {url}"))?;
     if !response.status().is_success() {
         bail!("HTTP {} for cover art", response.status());
     }
-    let bytes = response.bytes().context("could not read cover art")?;
-    if bytes.is_empty() {
-        bail!("cover art was empty");
+    let mut bytes = Vec::new();
+    response.take(MAX_COVER_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_COVER_BYTES {
+        bail!("invalid cover art size");
     }
     let path = dir.join("cover.jpg");
     fs::write(&path, &bytes).context("could not save cover art")?;
@@ -705,10 +746,13 @@ fn encode_mp3(
         .arg("-hide_banner")
         .arg("-loglevel")
         .arg("error")
+        .args(["-nostdin", "-protocol_whitelist", "file"])
+        .args(["-format_whitelist", "mp3,mov,mp4,m4a,3gp,3g2,mj2,aac,ogg,wav"])
         .arg("-i")
         .arg(source);
 
     if let Some(cover) = cover {
+        command.args(["-protocol_whitelist", "file", "-format_whitelist", "jpeg_pipe,png_pipe,webp_pipe"]);
         command.arg("-i").arg(cover);
     }
 
@@ -855,6 +899,28 @@ impl Drop for TempDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limits_download_origins() {
+        for raw in [
+            "https://suno.com/song/example",
+            "https://cdn1.suno.ai/file.mp3",
+            ENCRYPTED_AUDIO_BASE,
+            API_BASE,
+        ] {
+            assert!(checked_url(raw).is_ok());
+        }
+        for raw in [
+            "http://cdn1.suno.ai/x",
+            "https://suno.com.example.org/x",
+            "https://127.0.0.1/x",
+            "https://suno.com:8000/x",
+            "https://guest@suno.com/x",
+            "file:///tmp/x",
+        ] {
+            assert!(checked_url(raw).is_err());
+        }
+    }
 
     #[test]
     fn finds_uuid_in_links() {

@@ -42,7 +42,7 @@ func (s *session) hostScopeResult(j toolJob) {
 
 func (s *session) hostTool(j toolJob, a map[string]string) {
 	role, err := s.g.DB.Role(j.q.mask)
-	if err != nil || role != "owner" || j.call.Agent != "main" || j.q.models == nil || j.q.models.plan.ReviewPrevious || !s.current(j.q) {
+	if err != nil || role != "owner" || !j.q.ownerVerified || j.q.page != nil || j.call.Agent != "main" || j.q.models == nil || j.q.models.plan.ReviewPrevious || !s.current(j.q) {
 		s.toolDone(j, v1.ToolResult{Status: "not_permitted"})
 		return
 	}

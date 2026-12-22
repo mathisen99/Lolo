@@ -174,7 +174,7 @@ func TestCollectingMentionsRespectQueueCapacity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _, feed := mentionFixture(t)
 		for i := range 15 {
-			feed(fmt.Sprintf(":Reader%d!i@host PRIVMSG #room :Lolo hello", i))
+			feed(fmt.Sprintf(":Reader%d!i@host%d PRIVMSG #room :Lolo hello", i, i))
 		}
 		if len(s.ai.active) != 0 || len(s.ai.queue) != 14 {
 			t.Fatalf("collecting %d, active %d", len(s.ai.queue), len(s.ai.active))

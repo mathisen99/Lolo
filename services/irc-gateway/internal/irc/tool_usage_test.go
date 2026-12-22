@@ -15,7 +15,8 @@ func TestSpendingLookupChecksLiveIdentity(t *testing.T) {
 	if _, err := g.DB.Exec("INSERT INTO users VALUES(?,?,'owner')", g.DB.Network, owner); err != nil {
 		t.Fatal(err)
 	}
-	q := &question{mask: "boss!id@other", nick: "Boss", key: "#room", ctx: context.Background(), started: time.Now(), request: v1.Request{ID: "current"}}
+	q := &question{mask: "boss!id@other", nick: "Boss", key: "#room", ctx: context.Background(), started: time.Now(), request: v1.Request{ID: "current", Tools: true}}
+	s.advertiseTools(q)
 	s.members[q.key] = map[string]string{"boss": q.mask, "mira": "mira!u@host"}
 	ask := func(subject, op string) string {
 		args, _ := json.Marshal(map[string]string{"subject": subject, "from": "start", "through": "today"})
@@ -32,6 +33,7 @@ func TestSpendingLookupChecksLiveIdentity(t *testing.T) {
 	}
 	q.mask = owner
 	s.members[q.key]["boss"] = owner
+	s.advertiseTools(q)
 	if got := ask("Mira", "others"); got != "ok" {
 		t.Fatal(got)
 	}

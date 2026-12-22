@@ -22,6 +22,7 @@ func WithheldJoinParameters(text string) bool {
 }
 
 var hostmask = regexp.MustCompile("[^\\s!@]+![^\\s!@]+@[^\\s!@]+")
+var privateField = regexp.MustCompile(`(?i)\b(?:[a-z0-9_]+_)?(?:password|passphrase|secret|api_?key|token|page_key|private_key|client_secret|authorization)["']?\s*[:=]\s*\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bgithub_pat_[a-z0-9_]{20,}|\bverify\s+[a-z2-7]{26}\b`)
 
 func (t *Trace) containsCredential(clean string) bool {
 	for _, secret := range t.secrets {
@@ -29,7 +30,20 @@ func (t *Trace) containsCredential(clean string) bool {
 			return true
 		}
 	}
-	return credential.MatchString(clean)
+	return credential.MatchString(clean) || privateField.MatchString(clean)
+}
+
+// Check the complete reply before writing its first line, including credentials
+// split by line wrapping or IRC styling. Never echo the rejected text in logs.
+func (t *Trace) SensitiveReply(lines []string) bool {
+	plain := make([]string, len(lines))
+	for i, line := range lines {
+		plain[i] = girc.StripRaw(line)
+		if t.containsCredential(plain[i]) || hostmask.MatchString(plain[i]) {
+			return true
+		}
+	}
+	return t.containsCredential(strings.Join(plain, " ")) || t.containsCredential(strings.Join(plain, ""))
 }
 
 // HostLine accepts paths and preserves column separators in diagnostic output.

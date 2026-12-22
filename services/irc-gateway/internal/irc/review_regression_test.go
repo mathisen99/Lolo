@@ -60,7 +60,8 @@ func TestPublicationReceiptCanBeRetried(t *testing.T) {
 	if _, err := g.DB.Exec("INSERT INTO users VALUES(?,?,'admin')", g.DB.Network, "mira!i@host"); err != nil {
 		t.Fatal(err)
 	}
-	q := &question{key: "#room", mask: "mira!i@host", ctx: t.Context(), started: time.Now(), request: v1.Request{ID: "publication", Channel: "#room"}}
+	q := &question{key: "#room", mask: "mira!i@host", ctx: t.Context(), started: time.Now(), request: v1.Request{ID: "publication", Channel: "#room", Tools: true}}
+	s.advertiseTools(q)
 	call := v1.ToolCall{RequestID: q.request.ID, Name: toolspec.PublishPage.Name, CallID: "result", Round: 1, Phase: "authorize"}
 	if got := s.externalCall(q, call); got.Status != "ok" {
 		t.Fatal(got)

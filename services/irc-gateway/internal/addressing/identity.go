@@ -39,3 +39,9 @@ func Mask(s, mapping string) (string, bool) {
 func Channel(s string) bool {
 	return len(s) > 1 && len(s) <= 50 && (s[0] == '#' || s[0] == '&') && girc.IsValidChannel(s) && !strings.ContainsAny(s, ":,\x00\r\n \t")
 }
+
+// Host extracts the server-supplied host from a canonical mask for rate limits.
+func Host(mask string) string {
+	_, host, _ := strings.Cut(mask, "@")
+	return host
+}
